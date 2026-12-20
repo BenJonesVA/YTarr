@@ -13,7 +13,7 @@ from sqlmodel import Session, col
 
 from ytarr import scheduler
 from ytarr.auth import require_admin
-from ytarr.db.models import Video
+from ytarr.db.models import User, Video
 from ytarr.db.session import get_session
 from ytarr.plex import config, tv
 from ytarr.plex.client import Plex, PlexError
@@ -43,7 +43,10 @@ def get_plex(request: Request, s: Session = Depends(get_session)) -> dict[str, A
 
 @router.put("")
 def put_plex(
-    body: dict[str, Any], request: Request, s: Session = Depends(get_session)
+    body: dict[str, Any],
+    request: Request,
+    s: Session = Depends(get_session),
+    me: User = Depends(require_admin),
 ) -> dict[str, Any]:
     cur = config.load(s)
     allowed = set(PlexSettings.model_fields) - {"provider_token", "client_id", "machine_id"}
@@ -56,7 +59,15 @@ def put_plex(
         raise HTTPException(422, e.errors(include_url=False, include_context=False)) from e
     if new.enabled and not (new.url and new.section_id):
         raise HTTPException(422, "Pick a Plex server and library before turning Plex on")
+    if new.plex_only and not cur.plex_only and me.plex_id is None:
+        raise HTTPException(
+            422, "Sign in with Plex yourself first, so turning off passwords can't lock you out"
+        )
     config.save(s, new)
+    if new.plex_only != cur.plex_only:
+        activity.record(
+            s, "settings", "Password sign-in " + ("turned off" if new.plex_only else "turned on")
+        )
     if (cur.configured and not new.configured) or cur.section_id != new.section_id:
         _forget_watch_state(s)  # stale watch data must not drive cleanup rules
     if new.enabled != cur.enabled:

@@ -196,8 +196,13 @@ folder (`folder_name` column), so nothing moves and Plex doesn't see a new show.
 - **Invites:** with `invite_only` (default on), a shared Plex account that isn't a user yet must
   match an invite: a `User` row with no Plex id and no password whose `plex_username` or
   `plex_email` matches the account (or one created with its Plex id from the owner's
-  `plex.tv/api/v2/friends`). Accepting binds the Plex id; existing users are never affected.
-  The recommendations job skips invites that haven't signed in.
+  `plex.tv/api/users`, which lists the people the server is shared with). Accepting binds the
+  Plex id; existing users are never affected. The recommendations job skips invites that haven't
+  signed in.
+- **Plex only:** `plex_only` refuses `POST /api/auth/login` (403) and `/api/auth/state` reports
+  `password_login: false` so the form is hidden. It can only be turned on by an admin with a
+  Plex id, it lapses while Plex has no URL or token, and `YTARR_PASSWORD_LOGIN=1` overrides it.
+  Existing sessions and the browser extension's token are unaffected.
 - **Browser extension** (`extension/`, MV3 for Chrome and Firefox, zipped into the image at
   `/ytarr-extension.zip`): pairs with a bearer token made on the Profile page (shown once as a
   `ytarr:` code holding the server address and token; stored as a sha256 hash; a new code

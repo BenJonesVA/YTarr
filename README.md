@@ -182,6 +182,10 @@ The provider URL contains a secret, because Plex can't log in. **Make a new URL*
   email. Turn it off on the Plex page (**Only people you invite**) to let anyone your server is
   shared with join. **Let people this Plex server is shared with sign in** turns sign-in off for
   everyone but admins.
+- **Sign in with Plex only** (off by default, Plex page): hides the admin password form. You
+  have to have signed in with Plex yourself to turn it on. If YTarr loses its Plex connection the
+  password works again, and starting the container with `YTARR_PASSWORD_LOGIN=1` forces it back
+  on if you're ever locked out.
 - **Users** see the channel library, their **For you** page and their **Requests**. A request
   waits for an admin unless the admin turns on **auto-approve** for that person (Users page).
 - Removing someone deletes their requests, recommendations and saved cookies at once.

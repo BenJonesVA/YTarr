@@ -15,7 +15,11 @@ import { useState, type FormEvent } from "react";
 import { post } from "../api";
 import { usePlexPin } from "../components/usePlexPin";
 
-export function LoginPage({ setup, plexLogin }: { setup: boolean; plexLogin: boolean }) {
+export function LoginPage({
+  setup,
+  plexLogin,
+  passwordLogin,
+}: Readonly<{ setup: boolean; plexLogin: boolean; passwordLogin: boolean }>) {
   const qc = useQueryClient();
   const [username, setUsername] = useState(setup ? "admin" : "");
   const [password, setPassword] = useState("");
@@ -63,37 +67,45 @@ export function LoginPage({ setup, plexLogin }: { setup: boolean; plexLogin: boo
               <Text size="xs" c="dimmed" ta="center" mt={-8}>
                 For anyone this Plex server is shared with
               </Text>
-              <Divider label="or the admin password" labelPosition="center" />
+              {passwordLogin && <Divider label="or the admin password" labelPosition="center" />}
             </>
           )}
-          <TextInput
-            label="Username"
-            value={username}
-            onChange={(e) => setUsername(e.currentTarget.value)}
-            required
-            autoComplete="username"
-          />
-          <PasswordInput
-            label="Password"
-            value={password}
-            onChange={(e) => setPassword(e.currentTarget.value)}
-            required
-            minLength={setup ? 8 : 1}
-            description={setup ? "At least 8 characters" : undefined}
-            autoComplete={setup ? "new-password" : "current-password"}
-          />
-          {setup && (
-            <PasswordInput
-              label="Confirm password"
-              value={confirm}
-              onChange={(e) => setConfirm(e.currentTarget.value)}
-              required
-              autoComplete="new-password"
-            />
+          {(setup || passwordLogin) && (
+            <>
+              <TextInput
+                label="Username"
+                value={username}
+                onChange={(e) => setUsername(e.currentTarget.value)}
+                required
+                autoComplete="username"
+              />
+              <PasswordInput
+                label="Password"
+                value={password}
+                onChange={(e) => setPassword(e.currentTarget.value)}
+                required
+                minLength={setup ? 8 : 1}
+                description={setup ? "At least 8 characters" : undefined}
+                autoComplete={setup ? "new-password" : "current-password"}
+              />
+              {setup && (
+                <PasswordInput
+                  label="Confirm password"
+                  value={confirm}
+                  onChange={(e) => setConfirm(e.currentTarget.value)}
+                  required
+                  autoComplete="new-password"
+                />
+              )}
+              <Button
+                type="submit"
+                loading={busy}
+                variant={plexLogin && !setup ? "default" : "filled"}
+              >
+                {setup ? "Create account" : "Sign in"}
+              </Button>
+            </>
           )}
-          <Button type="submit" loading={busy} variant={plexLogin && !setup ? "default" : "filled"}>
-            {setup ? "Create account" : "Sign in"}
-          </Button>
         </Stack>
       </Paper>
     </Center>

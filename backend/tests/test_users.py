@@ -758,3 +758,38 @@ def test_recommendations_api(
     assert friend.get("/api/recommendations").json()["channels"] == []
     admin_rec = people[0].post(f"/api/recommendations/{rec_id}/dismiss")
     assert admin_rec.status_code == 404  # someone else's
+
+
+def test_plex_only_sign_in(
+    client: TestClient,  # noqa: F811
+    net: Net,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _login(client)  # local password admin
+    configure(token=OWNER)
+    assert client.get("/api/auth/state").json()["password_login"] is True
+    # A password admin can't lock themselves out.
+    r = client.put("/api/plex", json={"plex_only": True})
+    assert r.status_code == 422
+    assert "Sign in with Plex yourself first" in r.json()["detail"]
+
+    owner = browser(client)
+    assert plex_login(owner, net, OWNER).status_code == 200
+    assert owner.put("/api/plex", json={"plex_only": True}).status_code == 200
+    anon = browser(client)
+    assert anon.get("/api/auth/state").json()["password_login"] is False
+    creds = {"username": "admin", "password": "correct horse"}
+    r = anon.post("/api/auth/login", json=creds)
+    assert r.status_code == 403
+    assert "Sign in with Plex" in r.json()["detail"]
+    assert client.get("/api/auth/me").status_code == 200  # sessions already open stay open
+
+    # The environment variable lets a locked-out admin back in.
+    monkeypatch.setenv("YTARR_PASSWORD_LOGIN", "1")
+    assert anon.get("/api/auth/state").json()["password_login"] is True
+    assert anon.post("/api/auth/login", json=creds).status_code == 200
+    monkeypatch.delenv("YTARR_PASSWORD_LOGIN")
+
+    # Without a working Plex connection, the password works again.
+    configure(token="", plex_only=True)
+    assert browser(client).post("/api/auth/login", json=creds).status_code == 200

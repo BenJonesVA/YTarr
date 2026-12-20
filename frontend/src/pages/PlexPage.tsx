@@ -25,6 +25,7 @@ import { IconCheck, IconCopy, IconPlugConnected, IconRefresh } from "@tabler/ico
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useMe } from "../auth";
 import { usePlexPin } from "../components/usePlexPin";
 import { api, post, put, type PlexSection, type PlexSettings, type PlexTest } from "../api";
 
@@ -51,6 +52,7 @@ function Section({
 const errMsg = (e: unknown) => (e as Error).message;
 
 export function PlexPage() {
+  const me = useMe();
   const qc = useQueryClient();
   const plex = useQuery({
     queryKey: ["plex"],
@@ -316,6 +318,17 @@ export function PlexPage() {
           checked={form.invite_only}
           disabled={!form.allow_shared_users}
           onChange={(e) => set("invite_only", e.currentTarget.checked)}
+        />
+        <Switch
+          label="Sign in with Plex only"
+          description={
+            me.plex || form.plex_only
+              ? "Hides the admin password form. If Plex is ever unreachable, the password works again; to force it back on, start YTarr with YTARR_PASSWORD_LOGIN=1."
+              : "Sign in with Plex yourself first (log out, then use Sign in with Plex), so this can't lock you out."
+          }
+          checked={form.plex_only}
+          disabled={!me.plex && !form.plex_only}
+          onChange={(e) => set("plex_only", e.currentTarget.checked)}
         />
       </Section>
 

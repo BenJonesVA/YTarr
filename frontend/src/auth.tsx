@@ -11,6 +11,7 @@ export interface AuthUser {
 export interface AuthState {
   setup_required: boolean;
   plex_login: boolean;
+  password_login: boolean;
   user: AuthUser | null;
 }
 

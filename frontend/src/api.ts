@@ -327,6 +327,7 @@ export interface PlexSettings {
   collection_name: string;
   allow_shared_users: boolean;
   invite_only: boolean;
+  plex_only: boolean;
   configured: boolean;
   provider_url: string;
   library_subdir: string;

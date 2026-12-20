@@ -79,6 +79,7 @@ export function App() {
       <LoginPage
         setup={auth.data?.setup_required ?? false}
         plexLogin={auth.data?.plex_login ?? false}
+        passwordLogin={auth.data?.password_login ?? true}
       />
     );
   }

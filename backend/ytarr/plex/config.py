@@ -33,6 +33,8 @@ class PlexSettings(BaseModel):
     # and, with invite_only, only once an admin has invited them.
     allow_shared_users: bool = True
     invite_only: bool = True
+    # Plex is the only way in: the password form is refused (YTARR_PASSWORD_LOGIN=1 undoes it).
+    plex_only: bool = False
     machine_id: str = ""  # the server's id, remembered for sign-in when Plex is briefly down
 
     # Plex calls the metadata provider without logging in; this secret in its URL stands in.

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -36,13 +37,22 @@ def _plex_ready(cfg: PlexSettings) -> bool:
     return bool(cfg.url and cfg.token)
 
 
+def password_login(cfg: PlexSettings) -> bool:
+    """Whether the password form works. It always does when Plex sign-in can't, and the
+    YTARR_PASSWORD_LOGIN environment variable turns it back on for an admin locked out."""
+    override = os.environ.get("YTARR_PASSWORD_LOGIN", "").strip().lower()
+    return not cfg.plex_only or not _plex_ready(cfg) or override in {"1", "true", "yes", "on"}
+
+
 @router.get("/state")
 def state(request: Request, s: Session = Depends(get_session)) -> dict[str, object]:
     uid = request.session.get(auth.SESSION_KEY)
     user = s.get(User, uid) if isinstance(uid, int) else None
+    cfg = plex_config.load(s)
     return {
         "setup_required": not auth.has_users(s),
-        "plex_login": _plex_ready(plex_config.load(s)),
+        "plex_login": _plex_ready(cfg),
+        "password_login": password_login(cfg),
         "user": auth.user_dto(user) if user else None,
     }
 
@@ -73,6 +83,8 @@ def setup(body: SetupBody, request: Request, s: Session = Depends(get_session)) 
 def login(body: Credentials, request: Request, s: Session = Depends(get_session)) -> dict[str, Any]:
     ip = request.client.host if request.client else "?"
     auth.check_rate(ip)
+    if not password_login(plex_config.load(s)):
+        raise HTTPException(403, "Password sign-in is turned off. Sign in with Plex.")
     user = auth.local_admin(s, body.username)
     if not user or not auth.verify_password(user.password_hash or "", body.password):
         auth.record_failure(ip)
