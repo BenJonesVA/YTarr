@@ -13,6 +13,7 @@ from ytarr.db.models import Channel, Video, utcnow
 from ytarr.db.session import session_scope
 from ytarr.logs import get_logger
 from ytarr.services import channels as channel_svc
+from ytarr.services import jobs
 from ytarr.services import settings as settings_svc
 from ytarr.services.queue import queue
 from ytarr.services.rss import FeedUnavailable, fetch_feed
@@ -34,7 +35,12 @@ async def poll_rss() -> None:
     if "rss" in _running:
         return
     _running.add("rss")
-    found = failed = 0
+    with jobs.track("rss") as run:
+        await _poll_rss(run)
+
+
+async def _poll_rss(run: jobs.Run) -> None:
+    found = failed = checked = 0
     try:
         async with httpx.AsyncClient(headers={"User-Agent": "Mozilla/5.0"}) as client:
             for ch in _active_channels():
@@ -44,6 +50,7 @@ async def poll_rss() -> None:
                     failed += 1
                     log.info("feed unavailable", channel_id=ch.id, reason=str(e))
                     continue
+                checked += 1
                 ids = [e.video_id for e in entries]
                 with session_scope() as s:
                     known = set(s.exec(select(Video.id).where(Video.id.in_(ids))).all())  # type: ignore[attr-defined]
@@ -56,6 +63,7 @@ async def poll_rss() -> None:
                         found += await channel_svc.sync_channel(ch.id, limit=20)
                     except Throttled:
                         log.warning("throttled; stopping RSS round")
+                        run.summary = "Stopped early: YouTube is throttling"
                         return
                     except YtdlpError as e:
                         log.warning("sync after RSS failed", channel_id=ch.id, error=str(e))
@@ -64,6 +72,10 @@ async def poll_rss() -> None:
         _running.discard("rss")
         if found:
             queue.wake()
+        run.summary = run.summary or (
+            f"{checked} feed(s) checked, {found} new video(s) queued"
+            + (f", {failed} feed(s) unavailable" if failed else "")
+        )
         log.info("rss round finished", queued=found, feed_failures=failed)
 
 
@@ -73,29 +85,50 @@ async def full_sync(force: bool = False) -> None:
         return
     _running.add("sync")
     try:
-        with session_scope() as s:
-            app = settings_svc.load_settings(s)
-        due_after = timedelta(hours=app.full_sync_hours)
-        now = utcnow()
-        for ch in _active_channels(synced_only=False):
-            if (
-                not force
-                and ch.initial_sync_done
-                and ch.last_sync_at
-                and now - ch.last_sync_at < due_after
-            ):
-                continue
-            await sync_one(ch.id)
-            if not ch.last_meta_at or now - ch.last_meta_at > META_REFRESH:
-                try:
-                    await channel_svc.refresh_metadata(ch.id)
-                except YtdlpError as e:
-                    log.warning("metadata refresh failed", channel_id=ch.id, error=str(e))
-            await asyncio.sleep(random.uniform(2, 6))
-    except Throttled:
-        log.warning("throttled; stopping full sync round")
+        with jobs.track("full_sync") as run:
+            await _full_sync(run, force)
     finally:
         _running.discard("sync")
+
+
+async def _full_sync(run: jobs.Run, force: bool) -> None:
+    with session_scope() as s:
+        app = settings_svc.load_settings(s)
+    due_after = timedelta(hours=app.full_sync_hours)
+    done: set[str] = set()
+    try:
+        # Loop so channels added (or imported) during a long round get their first sync too.
+        while True:
+            now = utcnow()
+            due = [
+                ch
+                for ch in _active_channels(synced_only=False)
+                if ch.id not in done
+                and (
+                    force
+                    or not ch.initial_sync_done
+                    or not ch.last_sync_at
+                    or now - ch.last_sync_at >= due_after
+                )
+            ]
+            if not due:
+                break
+            for ch in due:
+                done.add(ch.id)
+                await sync_one(ch.id)
+                if not ch.last_meta_at or now - ch.last_meta_at > META_REFRESH:
+                    try:
+                        await channel_svc.refresh_metadata(ch.id)
+                    except Throttled:
+                        raise
+                    except YtdlpError as e:
+                        log.warning("metadata refresh failed", channel_id=ch.id, error=str(e))
+                await asyncio.sleep(random.uniform(2, 6))
+            force = False
+        run.summary = f"{len(done)} channel(s) synced"
+    except Throttled:
+        log.warning("throttled; stopping full sync round")
+        run.summary = f"Stopped after {len(done)} channel(s): YouTube is throttling"
 
 
 async def sync_one(channel_id: str) -> None:

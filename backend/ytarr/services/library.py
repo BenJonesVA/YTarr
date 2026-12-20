@@ -136,10 +136,15 @@ def delete_files(video: Video) -> int:
     """Delete exactly the files recorded for this video; returns bytes freed.
 
     Removes the season folder only if it ends up empty. Never walks or deletes anything else."""
+    return delete_paths(video.files or ([video.file_path] if video.file_path else []))
+
+
+def delete_paths(rels: list[str]) -> int:
+    """Delete these media-root-relative files; returns bytes freed."""
     root = get_env().media_dir
     freed = 0
     parents: set[Path] = set()
-    for rel in video.files or ([video.file_path] if video.file_path else []):
+    for rel in rels:
         p = (root / rel).resolve()
         if root.resolve() not in p.parents:
             log.error("refusing to delete outside media root", path=str(p))

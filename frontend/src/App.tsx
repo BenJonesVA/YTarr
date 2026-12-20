@@ -4,11 +4,13 @@ import { useEffect } from "react";
 import { Navigate, RouterProvider, createBrowserRouter } from "react-router";
 import { api } from "./api";
 import { Layout } from "./components/Layout";
+import { ActivityPage } from "./pages/ActivityPage";
 import { ChannelPage } from "./pages/ChannelPage";
 import { ChannelsPage } from "./pages/ChannelsPage";
 import { LoginPage } from "./pages/LoginPage";
 import { QueuePage } from "./pages/QueuePage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { SystemPage } from "./pages/SystemPage";
 
 interface AuthState {
   setup_required: boolean;
@@ -23,6 +25,8 @@ const router = createBrowserRouter([
       { index: true, element: <ChannelsPage /> },
       { path: "channels/:id", element: <ChannelPage /> },
       { path: "queue", element: <QueuePage /> },
+      { path: "activity", element: <ActivityPage /> },
+      { path: "system", element: <SystemPage /> },
       { path: "settings", element: <SettingsPage /> },
       { path: "*", element: <Navigate to="/" replace /> },
     ],

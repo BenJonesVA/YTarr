@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import Any
 
+from sqlalchemy import func
 from sqlmodel import Session, select
 
 from ytarr.db.models import BackfillMode, Channel, Video, VideoKind, VideoStatus, utcnow
@@ -159,8 +160,11 @@ def _initial_limit(ch: Channel) -> int | None:
     return 50
 
 
-async def sync_channel(channel_id: str, limit: int | None = 50) -> int:
-    """List the channel's tabs and ingest them. Returns the number of newly queued videos."""
+async def sync_channel(channel_id: str, limit: int | None = 50, *, rescan: bool = False) -> int:
+    """List the channel's tabs and ingest them. Returns the number of newly queued videos.
+
+    ``rescan`` lists as deep as the backfill setting needs, files every newly found video as
+    'before subscription', then re-applies the channel's settings to all of its videos."""
     lock = _sync_locks.setdefault(channel_id, asyncio.Lock())
     async with lock:
         with session_scope() as s:
@@ -168,7 +172,7 @@ async def sync_channel(channel_id: str, limit: int | None = 50) -> int:
             if ch is None:
                 return 0
             initial = not ch.initial_sync_done
-        if initial:
+        if initial or rescan:
             limit = _initial_limit(ch)
         entries: list[tuple[str, dict[str, Any]]] = []
         for tab in TABS:
@@ -187,7 +191,12 @@ async def sync_channel(channel_id: str, limit: int | None = 50) -> int:
                 raise
             entries += [(tab, e) for e in res["entries"] if is_video_id(e.get("id", ""))]
         with session_scope() as s:
-            queued = ingest(s, channel_id, entries, initial=initial)
+            if rescan and not initial:
+                ingest(s, channel_id, entries, initial=False, defer_backfill=True)
+                s.flush()
+                queued = apply_changes(s, channel_id)
+            else:
+                queued = ingest(s, channel_id, entries, initial=initial)
             ch = s.get(Channel, channel_id)
             assert ch is not None
             ch.initial_sync_done = True
@@ -217,12 +226,19 @@ def _mark_terminated(channel_id: str, err: str) -> None:
 
 
 def ingest(
-    s: Session, channel_id: str, entries: list[tuple[str, dict[str, Any]]], *, initial: bool
+    s: Session,
+    channel_id: str,
+    entries: list[tuple[str, dict[str, Any]]],
+    *,
+    initial: bool,
+    defer_backfill: bool = False,
 ) -> int:
     """Create/update Video rows from tab listings. Returns how many were newly queued.
 
     Existing rows keep their status, except videos skipped as 'upcoming' which are
-    re-evaluated once they are released. Deleted/ignored videos are never touched."""
+    re-evaluated once they are released. Deleted/ignored videos are never touched.
+    With ``defer_backfill`` new videos are skipped as 'before subscription' so that
+    ``apply_changes`` can decide afterwards."""
     ch = s.get(Channel, channel_id)
     assert ch is not None
     app = settings_svc.load_settings(s)
@@ -267,10 +283,13 @@ def ingest(
             kind=kind,
             duration=e.get("duration"),
             published_at=_entry_published(e),
+            backlog=initial or defer_backfill,
         )
         reason = skip_reason(v.title, kind, eff.filters)
         if reason:
             v.status, v.skip_reason = VideoStatus.SKIPPED, reason
+        elif defer_backfill:
+            v.status, v.skip_reason = VideoStatus.SKIPPED, BEFORE_SUB
         elif initial:
             new_candidates.append(v)
         else:
@@ -298,5 +317,95 @@ def _apply_backfill(ch: Channel, candidates: list[Video]) -> int:
         if v.id in keep:
             v.status = VideoStatus.QUEUED
         else:
-            v.status, v.skip_reason = VideoStatus.SKIPPED, "before subscription"
+            v.status, v.skip_reason = VideoStatus.SKIPPED, BEFORE_SUB
     return len(keep)
+
+
+# ---- re-applying settings to videos we already know about ----
+
+BEFORE_SUB = "before subscription"
+FILTER_REASONS = {"short", "livestream", "title filter", BEFORE_SUB}
+
+
+@dataclass
+class Change:
+    video: Video
+    to: VideoStatus
+    reason: str | None
+
+
+def plan_changes(s: Session, channel_id: str) -> list[Change]:
+    """What the channel's current filters and backfill setting would change.
+
+    Only touches videos the settings decide: skipped for a filter or for being older than the
+    backfill window, and automatically queued ones. Downloaded, failed, deleted, ignored,
+    upcoming and manually queued videos are left alone."""
+    ch = s.get(Channel, channel_id)
+    assert ch is not None
+    eff = effective(ch, settings_svc.load_settings(s))
+    rows = s.exec(
+        select(Video).where(
+            Video.channel_id == channel_id,
+            Video.status.in_(  # type: ignore[attr-defined]
+                [VideoStatus.SKIPPED, VideoStatus.QUEUED, VideoStatus.DOWNLOADED]
+            ),
+        )
+    ).all()
+    epoch = datetime.min.replace(tzinfo=UTC)
+    rows = sorted(rows, key=lambda v: v.published_at or epoch, reverse=True)
+    since = (
+        datetime.combine(date.fromisoformat(ch.backfill_value), datetime.min.time(), UTC)
+        if ch.backfill_mode == BackfillMode.SINCE and ch.backfill_value
+        else None
+    )
+    last_n = int(ch.backfill_value or 0) if ch.backfill_mode == BackfillMode.LAST_N else 0
+    rank = 0  # position among videos that pass the filters, newest first
+    changes: list[Change] = []
+    for v in rows:
+        reason = skip_reason(v.title, v.kind, eff.filters)
+        if reason is None:
+            rank += 1
+        if v.status == VideoStatus.DOWNLOADED or reason == "upcoming":
+            continue
+        if v.status == VideoStatus.SKIPPED and v.skip_reason not in FILTER_REASONS:
+            continue
+        if v.status == VideoStatus.QUEUED and v.priority > 0:
+            continue  # the user asked for this one
+        if reason is None:
+            new_upload = not v.backlog and v.skip_reason != BEFORE_SUB
+            wanted = (
+                new_upload
+                or ch.backfill_mode == BackfillMode.ALL
+                or (since is not None and v.published_at is not None and v.published_at >= since)
+                or rank <= last_n
+            )
+            if not wanted:
+                reason = BEFORE_SUB
+        target = VideoStatus.QUEUED if reason is None else VideoStatus.SKIPPED
+        if target != v.status or (target == VideoStatus.SKIPPED and reason != v.skip_reason):
+            changes.append(Change(v, target, reason))
+    return changes
+
+
+def apply_changes(s: Session, channel_id: str) -> int:
+    """Apply ``plan_changes``; returns how many videos were newly queued."""
+    queued = 0
+    for c in plan_changes(s, channel_id):
+        c.video.status, c.video.skip_reason = c.to, c.reason
+        if c.to == VideoStatus.QUEUED:
+            c.video.attempts, c.video.next_attempt_at, c.video.error = 0, None, None
+            queued += 1
+        s.add(c.video)
+    return queued
+
+
+def needs_deeper_listing(s: Session, channel_id: str) -> bool:
+    """True when the backfill setting reaches further back than the videos we have listed."""
+    ch = s.get(Channel, channel_id)
+    assert ch is not None
+    if ch.backfill_mode in (BackfillMode.ALL, BackfillMode.SINCE):
+        return True
+    if ch.backfill_mode == BackfillMode.LAST_N:
+        known = s.exec(select(func.count()).where(Video.channel_id == channel_id)).one()
+        return known < _initial_limit(ch)  # type: ignore[operator]
+    return False

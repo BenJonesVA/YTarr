@@ -53,6 +53,29 @@ missed.
 - **Deleted or ignored videos:** never queued again automatically. Rows are never removed, so the
   table works as the download archive.
 
+**Changing a channel's settings later.** Saving channel options only affects new uploads. The
+save returns a preview of what re-applying them to already-known videos would do, and
+`POST /api/channels/{id}/apply` does it:
+- **What it touches:** only videos the settings decided: skipped for a filter or for being older
+  than the backfill window, and automatically queued ones. Downloaded, failed, deleted, ignored,
+  upcoming and manually queued videos are left alone.
+- **Old vs new:** each video has a `backlog` flag, set when it came from the channel's first
+  listing (or a deeper rescan) rather than arriving as a new upload. Dates can't decide this:
+  Shorts listings carry no upload date at all. Turning Shorts on therefore queues only Shorts
+  uploaded since subscribing, not the channel's whole Shorts history.
+- **Backfill:** "latest N" ranks every video that passes the filters, downloaded ones included,
+  so raising N queues the next-newest ones and lowering it unqueues the extras. If the new setting
+  reaches further back than what was listed ("all", "since", or a larger N), apply lists the
+  channel deeper first, in the background.
+
+**Re-downloads keep the old copy until the new one lands.** The episode number is reused; if the
+title changed, the new files get the new name and the old ones are deleted. If the re-download
+fails for good, the video goes back to `downloaded` with the old file and an error note.
+
+**Imports don't call YouTube up front.** A Takeout CSV already has each channel's id and title, so
+importing creates the channels at once and the background sync then fetches artwork and video
+lists one channel at a time, a few seconds apart.
+
 **Failures are classified, not just retried.** Each failure is sorted into one of these groups:
 - **Bot check / 429:** pauses *all* YouTube traffic (1 h, doubling, at most 24 h). It's per IP, so
   hammering it only makes things worse.
@@ -83,7 +106,7 @@ folder (`folder_name` column), so nothing moves and Plex doesn't see a new show.
 ## Phases
 
 1. **Downloader core + minimal UI**: done.
-2. **Full UI**: per-channel settings, video actions, activity/health, Takeout import.
+2. **Full UI**: per-channel settings, video actions, activity/health, Takeout import: done.
 3. **Cleanup rules (Maintainerr-style)**:
    - Rule groups with AND/OR conditions in the UI.
    - Matched videos are shown as "Leaving soon" for a grace period before deletion.

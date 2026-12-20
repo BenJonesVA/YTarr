@@ -13,15 +13,16 @@ from ytarr import __version__, scheduler
 from ytarr.auth import require_user
 from ytarr.config import get_env
 from ytarr.db.session import get_session
-from ytarr.services import activity, library, ytdlp_manager
+from ytarr.services import activity, jobs, library, poller, ytdlp_manager
+from ytarr.services import health as health_svc
 from ytarr.services import settings as settings_svc
 from ytarr.services.queue import queue
 from ytarr.services.ytdlp import clear_throttle, paused_until
+from ytarr.tasks import spawn
 
 router = APIRouter(prefix="/api", tags=["system"])
 auth = [Depends(require_user)]
 MAX_COOKIES_BYTES = 1024 * 1024
-_bg: set[asyncio.Task[Any]] = set()
 
 
 @router.get("/health")
@@ -108,9 +109,7 @@ def system(s: Session = Depends(get_session)) -> dict[str, Any]:
 async def ytdlp_check(update: bool = False) -> dict[str, Any]:
     if update:
         # Updates can take a minute; run in background and let the UI poll /api/system.
-        t = asyncio.create_task(ytdlp_manager.check(update=True))
-        _bg.add(t)
-        t.add_done_callback(_bg.discard)
+        spawn(ytdlp_manager.check(update=True))
         await asyncio.sleep(0.1)
         return ytdlp_manager.state()
     return await ytdlp_manager.check(update=False)
@@ -120,4 +119,45 @@ async def ytdlp_check(update: bool = False) -> dict[str, Any]:
 def throttle_clear() -> dict[str, bool]:
     clear_throttle()
     queue.wake()
+    return {"ok": True}
+
+
+@router.get("/system/health", dependencies=auth)
+def system_health(s: Session = Depends(get_session)) -> list[dict[str, Any]]:
+    return health_svc.run_checks(s, scheduler_running=scheduler.scheduler.running)
+
+
+@router.get("/system/jobs", dependencies=auth)
+def system_jobs() -> list[dict[str, Any]]:
+    last = jobs.last_runs()
+    out = []
+    for job_id, name in jobs.JOBS.items():
+        j = scheduler.scheduler.get_job(job_id) if scheduler.scheduler.running else None
+        out.append(
+            {
+                "id": job_id,
+                "name": name,
+                "running": job_id in jobs.running,
+                "next_run": j.next_run_time.isoformat() if j and j.next_run_time else None,
+                "last": last.get(job_id),
+            }
+        )
+    return out
+
+
+_RUNNERS = {
+    "rss": poller.poll_rss,
+    "full_sync": lambda: poller.full_sync(force=True),
+    "ytdlp_update": ytdlp_manager.scheduled_check,
+}
+
+
+@router.post("/system/jobs/{job_id}/run", dependencies=auth, status_code=202)
+async def run_job(job_id: str) -> dict[str, bool]:
+    if job_id not in _RUNNERS:
+        raise HTTPException(404, "No such job")
+    if job_id in jobs.running:
+        raise HTTPException(409, "That job is already running")
+    spawn(_RUNNERS[job_id]())
+    await asyncio.sleep(0.05)
     return {"ok": True}

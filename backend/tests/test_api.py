@@ -8,8 +8,11 @@ from fastapi.testclient import TestClient
 
 from tests.conftest import CID
 from ytarr.config import Env
+from ytarr.db.models import Channel, Video, VideoKind, VideoStatus, utcnow
+from ytarr.db.session import session_scope
 from ytarr.logs import register_secret, scrub_secrets
 from ytarr.main import create_app
+from ytarr.services import activity
 
 
 @pytest.fixture
@@ -120,3 +123,115 @@ def test_log_scrubbing() -> None:
     assert "abc123" not in out["event"] and out["password"] == "***"
     assert "plex-secret-token-123" not in out["note"] and out["count"] == 3
     logging.getLogger().handlers.clear()
+
+
+def test_channel_options_preview_and_apply(client: TestClient) -> None:
+    _login(client)
+    client.post("/api/channels", json={"url": CID})
+    with session_scope() as s:
+        ch = s.get(Channel, CID)
+        ch.initial_sync_done = True
+        s.add(ch)
+        s.add(
+            Video(
+                id="short______",
+                channel_id=CID,
+                title="S",
+                kind=VideoKind.SHORT,
+                status=VideoStatus.SKIPPED,
+                skip_reason="short",
+                published_at=utcnow(),
+            )
+        )
+    assert client.patch(f"/api/channels/{CID}", json={"clear": ["paused"]}).status_code == 422
+    r = client.patch(f"/api/channels/{CID}", json={"include_shorts": True, "max_height": 720})
+    assert r.status_code == 200
+    assert r.json()["changes"]["queue"] == 1 and r.json()["max_height"] == 720
+    r = client.post(f"/api/channels/{CID}/apply")
+    assert r.json() == {"queued": 1, "unqueued": 0, "rescanning": False}
+    r = client.patch(f"/api/channels/{CID}", json={"clear": ["max_height", "include_shorts"]})
+    assert r.json()["max_height"] is None and r.json()["include_shorts"] is None
+    assert client.get(f"/api/channels/{CID}/videos?q=S&kind=short").json()["total"] == 1
+    # "Check now" is a sync route: spawning the background sync must work from its thread.
+    assert client.post(f"/api/channels/{CID}/sync").status_code == 202
+
+
+def test_bulk_actions_report_what_they_skip(client: TestClient) -> None:
+    _login(client)
+    client.post("/api/channels", json={"url": CID})
+    with session_scope() as s:
+        s.add(Video(id="aaaaaaaaaaa", channel_id=CID, status=VideoStatus.SKIPPED))
+        s.add(Video(id="bbbbbbbbbbb", channel_id=CID, status=VideoStatus.DOWNLOADED))
+    r = client.post(
+        "/api/videos/bulk", json={"ids": ["aaaaaaaaaaa", "bbbbbbbbbbb", "zzz"], "action": "ignore"}
+    ).json()
+    assert r["done"] == 1 and {x["id"] for x in r["skipped"]} == {"bbbbbbbbbbb", "zzz"}
+    assert client.post("/api/videos/aaaaaaaaaaa/download").json()["status"] == "queued"
+    assert client.post("/api/videos/aaaaaaaaaaa/delete").status_code == 409
+    assert client.post("/api/videos/aaaaaaaaaaa/explode").status_code == 422
+
+
+def test_import_flow(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    _login(client)
+    calls: list[bool] = []
+
+    async def fake_full_sync(force: bool = False) -> None:
+        calls.append(True)
+
+    monkeypatch.setattr("ytarr.services.poller.full_sync", fake_full_sync)
+    csv = f"Channel Id,Channel Url,Channel Title\n{CID},x,Blender\n".encode()
+    r = client.post("/api/channels/import/parse", files={"file": ("s.csv", csv)})
+    assert r.json()["channels"] == [{"id": CID, "name": "Blender", "subscribed": False}]
+    r = client.post(
+        "/api/channels/import",
+        json={
+            "channels": [{"id": CID, "name": "Blender"}],
+            "backfill_mode": "last_n",
+            "backfill_value": "3",
+        },
+    )
+    assert r.json() == {"added": 1, "skipped": 0} and calls
+    again = client.post("/api/channels/import", json={"channels": [{"id": CID, "name": "B"}]})
+    assert again.json() == {"added": 0, "skipped": 1}
+    ch = client.get(f"/api/channels/{CID}").json()
+    assert ch["folder_name"] == f"Blender [youtube-{CID}]" and ch["backfill_value"] == "3"
+    bad = client.post("/api/channels/import/parse", files={"file": ("s.csv", b"a,b\n")})
+    assert bad.status_code == 422
+
+
+def test_system_health_jobs_and_activity_filters(client: TestClient) -> None:
+    _login(client)
+    checks = client.get("/api/system/health").json()
+    assert any(c["source"] == "youtube" and c["level"] == "info" for c in checks)  # no cookies
+    jobs_ = client.get("/api/system/jobs").json()
+    assert {j["id"] for j in jobs_} == {"rss", "full_sync", "ytdlp_update"}
+    assert client.post("/api/system/jobs/nope/run").status_code == 404
+    with session_scope() as s:
+        activity.record(s, "download", "ok")
+        activity.record(s, "download", "bad", level="error")
+        activity.record(s, "sync", "meh", level="warning")
+    assert [e["message"] for e in client.get("/api/activity?level=warning").json()] == [
+        "meh",
+        "bad",
+    ]
+    assert [e["message"] for e in client.get("/api/activity?kind=download").json()] == [
+        "bad",
+        "ok",
+    ]
+    first = client.get("/api/activity?limit=1").json()[0]
+    assert client.get(f"/api/activity?before={first['id']}&limit=1").json()[0]["message"] == "bad"
+
+
+def test_remove_channel_with_videos(client: TestClient, env: Env) -> None:
+    _login(client)
+    client.post("/api/channels", json={"url": CID})
+    rel = "YouTube/x/a [aaaaaaaaaaa].mp4"
+    (env.media_dir / rel).parent.mkdir(parents=True)
+    (env.media_dir / rel).write_bytes(b"12345")
+    with session_scope() as s:
+        s.add(Video(id="aaaaaaaaaaa", channel_id=CID, status=VideoStatus.DOWNLOADED, files=[rel]))
+        s.add(Video(id="bbbbbbbbbbb", channel_id=CID, status=VideoStatus.SKIPPED))
+    r = client.delete(f"/api/channels/{CID}?delete_files=true")
+    assert r.status_code == 200 and r.json()["freed_bytes"] == 5
+    assert client.get("/api/channels").json() == []
+    assert not (env.media_dir / rel).exists()

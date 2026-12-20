@@ -1,5 +1,6 @@
 import {
   ActionIcon,
+  Affix,
   Alert,
   Anchor,
   Badge,
@@ -11,15 +12,17 @@ import {
   Menu,
   Modal,
   Pagination,
+  Paper,
   Progress as ProgressBar,
   SegmentedControl,
   Stack,
   Table,
   Text,
+  TextInput,
   Title,
   Tooltip,
 } from "@mantine/core";
-import { useDisclosure } from "@mantine/hooks";
+import { useDebouncedValue, useDisclosure } from "@mantine/hooks";
 import { notifications } from "@mantine/notifications";
 import {
   IconBrandYoutube,
@@ -29,13 +32,26 @@ import {
   IconPlayerPause,
   IconPlayerPlay,
   IconRefresh,
+  IconReload,
+  IconSearch,
+  IconSettings,
   IconTrash,
 } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
-import { api, del, patch, post, type Channel, type Video } from "../api";
+import {
+  api,
+  del,
+  patch,
+  post,
+  type BulkResult,
+  type Channel,
+  type Video,
+  type VideoAction,
+} from "../api";
 import { ChannelAvatar } from "../components/ChannelAvatar";
+import { ChannelSettingsModal } from "../components/ChannelSettingsModal";
 import { useLiveProgress } from "../components/Layout";
 import { ago, bytes, date, duration, statusColor } from "../format";
 
@@ -46,21 +62,115 @@ const FILTERS = [
   { value: "queued", label: "Queued" },
   { value: "failed", label: "Failed" },
   { value: "skipped", label: "Skipped" },
+  { value: "ignored", label: "Ignored" },
+  { value: "deleted", label: "Deleted" },
 ];
 
-function VideoRow({ v }: { v: Video }) {
+const ACTION_LABEL: Record<VideoAction, string> = {
+  download: "Download",
+  redownload: "Re-download",
+  delete: "Delete files",
+  ignore: "Ignore",
+};
+
+/** Which actions make sense for a video in this state (the server enforces the same rules). */
+export function canDo(v: Video, a: VideoAction): boolean {
+  switch (a) {
+    case "download":
+      return !["downloaded", "downloading", "queued"].includes(v.status);
+    case "redownload":
+    case "delete":
+      return v.status === "downloaded";
+    case "ignore":
+      return !["downloaded", "ignored"].includes(v.status);
+  }
+}
+
+function useVideoAction() {
   const qc = useQueryClient();
-  const live = useLiveProgress()[v.id];
-  const act = useMutation({
-    mutationFn: (action: "download" | "ignore") => post<Video>(`/api/videos/${v.id}/${action}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["videos"] }),
+  return useMutation({
+    mutationFn: ({ ids, action }: { ids: string[]; action: VideoAction }) =>
+      post<BulkResult>("/api/videos/bulk", { ids, action }),
+    onSuccess: (r, { action }) => {
+      qc.invalidateQueries({ queryKey: ["videos"] });
+      qc.invalidateQueries({ queryKey: ["channels"] });
+      qc.invalidateQueries({ queryKey: ["queue"] });
+      const freed = action === "delete" && r.freed_bytes ? `, ${bytes(r.freed_bytes)} freed` : "";
+      const skipped = r.skipped.length
+        ? ` (${r.skipped.length} skipped: ${r.skipped[0].reason})`
+        : "";
+      notifications.show({
+        color: r.done ? "teal" : "orange",
+        message: `${ACTION_LABEL[action]}: ${r.done} video(s)${freed}${skipped}`,
+      });
+    },
     onError: (e) => notifications.show({ color: "red", message: (e as Error).message }),
   });
+}
+
+function ConfirmDelete({
+  count,
+  size,
+  opened,
+  onClose,
+  onConfirm,
+}: {
+  count: number;
+  size: number;
+  opened: boolean;
+  onClose: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <Modal opened={opened} onClose={onClose} title={`Delete ${count} video file(s)?`}>
+      <Stack>
+        <Text size="sm">
+          This removes {bytes(size)} from disk. The video{count === 1 ? "" : "s"} won't be
+          downloaded again automatically; use Download to get {count === 1 ? "it" : "them"} back.
+        </Text>
+        <Group justify="flex-end">
+          <Button variant="default" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            color="red"
+            onClick={() => {
+              onConfirm();
+              onClose();
+            }}
+          >
+            Delete
+          </Button>
+        </Group>
+      </Stack>
+    </Modal>
+  );
+}
+
+function VideoRow({
+  v,
+  selected,
+  onSelect,
+}: {
+  v: Video;
+  selected: boolean;
+  onSelect: (on: boolean) => void;
+}) {
+  const live = useLiveProgress()[v.id];
+  const act = useVideoAction();
+  const [confirm, { open: openConfirm, close: closeConfirm }] = useDisclosure(false);
+  const run = (action: VideoAction) => act.mutate({ ids: [v.id], action });
   const pct = live?.total ? Math.round(((live.downloaded ?? 0) / live.total) * 100) : null;
-  const canDownload = !["downloaded", "downloading", "queued"].includes(v.status);
 
   return (
-    <Table.Tr>
+    <Table.Tr bg={selected ? "var(--mantine-color-dark-6)" : undefined}>
+      <Table.Td w={36}>
+        <Checkbox
+          aria-label="Select video"
+          checked={selected}
+          onChange={(e) => onSelect(e.currentTarget.checked)}
+        />
+      </Table.Td>
       <Table.Td>
         <Group gap={6} wrap="nowrap">
           <Text size="sm" lineClamp={1} title={v.title}>
@@ -72,7 +182,7 @@ function VideoRow({ v }: { v: Video }) {
             </Badge>
           )}
         </Group>
-        {v.error && (v.status === "failed" || v.status === "queued") && (
+        {v.error && ["failed", "queued", "downloaded"].includes(v.status) && (
           <Text size="xs" c={v.status === "failed" ? "red" : "dimmed"} lineClamp={1}>
             {v.error}
           </Text>
@@ -107,31 +217,43 @@ function VideoRow({ v }: { v: Video }) {
       </Table.Td>
       <Table.Td style={{ whiteSpace: "nowrap" }}>
         <Text size="sm" c="dimmed">
-          {v.size_bytes ? bytes(v.size_bytes) : ""}
+          {v.size_bytes ? `${bytes(v.size_bytes)}${v.height ? ` · ${v.height}p` : ""}` : ""}
         </Text>
       </Table.Td>
       <Table.Td>
         <Menu position="bottom-end" withinPortal>
           <Menu.Target>
-            <ActionIcon variant="subtle" color="gray" aria-label="Actions">
+            <ActionIcon variant="subtle" color="gray" aria-label="Actions" loading={act.isPending}>
               <IconDots size={16} />
             </ActionIcon>
           </Menu.Target>
           <Menu.Dropdown>
-            <Menu.Item
-              leftSection={<IconDownload size={14} />}
-              disabled={!canDownload}
-              onClick={() => act.mutate("download")}
-            >
-              {v.status === "failed" ? "Retry now" : "Download now"}
-            </Menu.Item>
+            {v.status === "downloaded" ? (
+              <>
+                <Menu.Item leftSection={<IconReload size={14} />} onClick={() => run("redownload")}>
+                  Re-download
+                </Menu.Item>
+                <Menu.Item leftSection={<IconTrash size={14} />} color="red" onClick={openConfirm}>
+                  Delete file
+                </Menu.Item>
+              </>
+            ) : (
+              <Menu.Item
+                leftSection={<IconDownload size={14} />}
+                disabled={!canDo(v, "download")}
+                onClick={() => run("download")}
+              >
+                {v.status === "failed" ? "Retry now" : "Download now"}
+              </Menu.Item>
+            )}
             <Menu.Item
               leftSection={<IconEyeOff size={14} />}
-              disabled={["downloaded", "ignored"].includes(v.status)}
-              onClick={() => act.mutate("ignore")}
+              disabled={!canDo(v, "ignore")}
+              onClick={() => run("ignore")}
             >
               Ignore
             </Menu.Item>
+            <Menu.Divider />
             <Menu.Item
               leftSection={<IconBrandYoutube size={14} />}
               component="a"
@@ -143,9 +265,81 @@ function VideoRow({ v }: { v: Video }) {
             </Menu.Item>
           </Menu.Dropdown>
         </Menu>
+        <ConfirmDelete
+          count={1}
+          size={v.size_bytes}
+          opened={confirm}
+          onClose={closeConfirm}
+          onConfirm={() => run("delete")}
+        />
       </Table.Td>
     </Table.Tr>
   );
+}
+
+function BulkBar({ selected, onClear }: { selected: Video[]; onClear: () => void }) {
+  const act = useVideoAction();
+  const [confirm, { open, close }] = useDisclosure(false);
+  const run = (action: VideoAction) =>
+    act.mutate(
+      { ids: selected.filter((v) => canDo(v, action)).map((v) => v.id), action },
+      { onSuccess: onClear },
+    );
+  const n = (a: VideoAction) => selected.filter((v) => canDo(v, a)).length;
+  const deletable = selected.filter((v) => canDo(v, "delete"));
+  if (selected.length === 0) return null;
+  return (
+    <Affix position={{ bottom: 20, left: "50%" }} style={{ transform: "translateX(-50%)" }}>
+      <Paper shadow="lg" p="sm" withBorder radius="md">
+        <Group gap="xs">
+          <Text size="sm" fw={500} px="xs">
+            {selected.length} selected
+          </Text>
+          {(["download", "redownload", "ignore"] as VideoAction[]).map((a) => (
+            <Button
+              key={a}
+              size="xs"
+              variant="light"
+              disabled={n(a) === 0}
+              loading={act.isPending && act.variables?.action === a}
+              onClick={() => run(a)}
+            >
+              {ACTION_LABEL[a]} ({n(a)})
+            </Button>
+          ))}
+          <Button
+            size="xs"
+            variant="light"
+            color="red"
+            disabled={deletable.length === 0}
+            onClick={open}
+          >
+            Delete files ({deletable.length})
+          </Button>
+          <Button size="xs" variant="subtle" color="gray" onClick={onClear}>
+            Clear
+          </Button>
+        </Group>
+      </Paper>
+      <ConfirmDelete
+        count={deletable.length}
+        size={deletable.reduce((t, v) => t + v.size_bytes, 0)}
+        opened={confirm}
+        onClose={close}
+        onConfirm={() => run("delete")}
+      />
+    </Affix>
+  );
+}
+
+function overridesSummary(c: Channel): string[] {
+  const out: string[] = [];
+  if (c.max_height) out.push(`${c.max_height}p`);
+  if (c.container) out.push(c.container);
+  if (c.include_shorts !== null) out.push(c.include_shorts ? "shorts on" : "shorts off");
+  if (c.include_lives !== null) out.push(c.include_lives ? "lives on" : "lives off");
+  if (c.title_include || c.title_exclude) out.push("title filter");
+  return out;
 }
 
 function DeleteChannel({ channel, onDone }: { channel: Channel; onDone: () => void }) {
@@ -167,9 +361,7 @@ function DeleteChannel({ channel, onDone }: { channel: Channel; onDone: () => vo
       </Button>
       <Modal opened={opened} onClose={close} title={`Remove ${channel.name}?`}>
         <Stack>
-          <Text size="sm">
-            YTarr stops checking this channel and forgets its video list.
-          </Text>
+          <Text size="sm">YTarr stops checking this channel and forgets its video list.</Text>
           <Checkbox
             label={`Also delete the ${bytes(channel.size_bytes)} of downloaded files`}
             checked={withFiles}
@@ -196,18 +388,27 @@ export function ChannelPage() {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [status, setStatus] = useState("");
+  const [search, setSearch] = useState("");
+  const [q] = useDebouncedValue(search.trim(), 300);
   const [page, setPage] = useState(1);
+  const [selected, setSelected] = useState<Record<string, Video>>({});
+  const [settingsOpen, settings] = useDisclosure(false);
 
   const channel = useQuery({
     queryKey: ["channels", id],
     queryFn: () => api<Channel>(`/api/channels/${id}`),
   });
   const videos = useQuery({
-    queryKey: ["videos", id, status, page],
-    queryFn: () =>
-      api<{ total: number; items: Video[] }>(
-        `/api/channels/${id}/videos?limit=${PAGE}&offset=${(page - 1) * PAGE}${status ? `&status=${status}` : ""}`,
-      ),
+    queryKey: ["videos", id, status, q, page],
+    queryFn: () => {
+      const params = new URLSearchParams({
+        limit: String(PAGE),
+        offset: String((page - 1) * PAGE),
+      });
+      if (status) params.set("status", status);
+      if (q) params.set("q", q);
+      return api<{ total: number; items: Video[] }>(`/api/channels/${id}/videos?${params}`);
+    },
     placeholderData: (prev) => prev,
   });
   const togglePause = useMutation({
@@ -218,6 +419,7 @@ export function ChannelPage() {
     mutationFn: () => post(`/api/channels/${id}/sync`),
     onSuccess: () =>
       notifications.show({ message: "Checking the channel for new videos…", color: "blue" }),
+    onError: (e) => notifications.show({ color: "red", message: (e as Error).message }),
   });
 
   if (channel.isPending) {
@@ -229,9 +431,22 @@ export function ChannelPage() {
   }
   if (!channel.data) return <Alert color="red">Channel not found.</Alert>;
   const c = channel.data;
+  const items = videos.data?.items ?? [];
+  const selectedList = Object.values(selected);
+  const allOnPage = items.length > 0 && items.every((v) => selected[v.id]);
+  const toggleAll = (on: boolean) =>
+    setSelected((cur) => {
+      const next = { ...cur };
+      for (const v of items) {
+        if (on) next[v.id] = v;
+        else delete next[v.id];
+      }
+      return next;
+    });
+  const overrides = overridesSummary(c);
 
   return (
-    <Stack>
+    <Stack pb={selectedList.length ? 80 : 0}>
       <Group justify="space-between" align="flex-start">
         <Group>
           <ChannelAvatar channel={c} size={72} radius={72} />
@@ -251,6 +466,15 @@ export function ChannelPage() {
                 {ago(c.last_rss_at ?? c.last_sync_at)}
               </Text>
             </Group>
+            {overrides.length > 0 && (
+              <Group gap={4} mt={4}>
+                {overrides.map((o) => (
+                  <Badge key={o} size="xs" variant="outline" color="gray">
+                    {o}
+                  </Badge>
+                ))}
+              </Group>
+            )}
           </div>
         </Group>
         <Group>
@@ -269,6 +493,13 @@ export function ChannelPage() {
           >
             {c.paused ? "Resume" : "Pause"}
           </Button>
+          <Button
+            variant="default"
+            leftSection={<IconSettings size={16} />}
+            onClick={settings.open}
+          >
+            Settings
+          </Button>
           <DeleteChannel channel={c} onDone={() => navigate("/")} />
         </Group>
       </Group>
@@ -277,19 +508,49 @@ export function ChannelPage() {
           {c.sync_error}
         </Alert>
       )}
-      <SegmentedControl
-        data={FILTERS}
-        value={status}
-        onChange={(v) => {
-          setStatus(v);
-          setPage(1);
-        }}
-        w="fit-content"
-      />
-      <Table.ScrollContainer minWidth={760}>
+      {c.paused && !c.terminated && (
+        <Alert color="gray">
+          Paused: YTarr isn't checking this channel or downloading its queued videos.
+        </Alert>
+      )}
+      <Group justify="space-between">
+        <SegmentedControl
+          data={FILTERS.map((f) => ({
+            ...f,
+            label:
+              f.value && c.counts[f.value as Video["status"]]
+                ? `${f.label} ${c.counts[f.value as Video["status"]]}`
+                : f.label,
+          }))}
+          value={status}
+          onChange={(v) => {
+            setStatus(v);
+            setPage(1);
+          }}
+        />
+        <TextInput
+          placeholder="Search titles"
+          leftSection={<IconSearch size={16} />}
+          value={search}
+          onChange={(e) => {
+            setSearch(e.currentTarget.value);
+            setPage(1);
+          }}
+          w={240}
+        />
+      </Group>
+      <Table.ScrollContainer minWidth={800}>
         <Table highlightOnHover verticalSpacing="xs">
           <Table.Thead>
             <Table.Tr>
+              <Table.Th w={36}>
+                <Checkbox
+                  aria-label="Select all on this page"
+                  checked={allOnPage}
+                  indeterminate={!allOnPage && items.some((v) => selected[v.id])}
+                  onChange={(e) => toggleAll(e.currentTarget.checked)}
+                />
+              </Table.Th>
               <Table.Th>Title</Table.Th>
               <Table.Th>Uploaded</Table.Th>
               <Table.Th>Length</Table.Th>
@@ -299,13 +560,31 @@ export function ChannelPage() {
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
-            {videos.data?.items.map((v) => <VideoRow key={v.id} v={v} />)}
+            {items.map((v) => (
+              <VideoRow
+                key={v.id}
+                v={v}
+                selected={!!selected[v.id]}
+                onSelect={(on) =>
+                  setSelected((cur) => {
+                    const next = { ...cur };
+                    if (on) next[v.id] = v;
+                    else delete next[v.id];
+                    return next;
+                  })
+                }
+              />
+            ))}
           </Table.Tbody>
         </Table>
       </Table.ScrollContainer>
-      {videos.data && videos.data.items.length === 0 && (
+      {videos.data && items.length === 0 && (
         <Text c="dimmed" ta="center" p="lg">
-          {c.initial_sync_done ? "No videos here." : "Fetching the channel's videos…"}
+          {q
+            ? "No titles match."
+            : c.initial_sync_done
+              ? "No videos here."
+              : "Fetching the channel's videos…"}
         </Text>
       )}
       {videos.data && videos.data.total > PAGE && (
@@ -316,6 +595,8 @@ export function ChannelPage() {
           mx="auto"
         />
       )}
+      <BulkBar selected={selectedList} onClear={() => setSelected({})} />
+      <ChannelSettingsModal channel={c} opened={settingsOpen} onClose={settings.close} />
     </Stack>
   );
 }

@@ -117,6 +117,8 @@ class Video(SQLModel, table=True):
     height: int | None = None
 
     discovered_at: datetime = Field(default_factory=utcnow, sa_type=UTCDateTime)
+    # Found in the channel's back catalogue (first listing or a deeper rescan), not a new upload.
+    backlog: bool = False
     downloaded_at: datetime | None = Field(default=None, sa_type=UTCDateTime)
     attempts: int = 0
     next_attempt_at: datetime | None = Field(default=None, sa_type=UTCDateTime)

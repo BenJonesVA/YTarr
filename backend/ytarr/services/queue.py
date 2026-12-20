@@ -316,6 +316,9 @@ class DownloadQueue:
                 basename=basename,
                 media_root=get_env().media_dir,
             )
+            # A re-download may land under a new name (the title changed): drop the old files.
+            if stale := [f for f in (v.files or []) if f not in fin.files]:
+                library.delete_paths(stale)
             v.file_path, v.files, v.size_bytes = fin.rel_path, fin.files, fin.size_bytes
             v.status, v.error, v.downloaded_at = VideoStatus.DOWNLOADED, None, utcnow()
             v.ytdlp_version = outcome.get("version")
@@ -343,7 +346,19 @@ class DownloadQueue:
                 return
             v.attempts += 1
             v.error = summary
-            if kind == ErrorKind.PERMANENT or v.attempts >= MAX_ATTEMPTS:
+            if (kind == ErrorKind.PERMANENT or v.attempts >= MAX_ATTEMPTS) and _has_file(v):
+                # A failed re-download: the old copy is still there, so keep it.
+                v.status, v.next_attempt_at = VideoStatus.DOWNLOADED, None
+                v.error = f"Re-download failed: {summary}"
+                activity.record(
+                    s,
+                    "download",
+                    f"Re-download failed, kept the existing file: {v.title}: {summary}",
+                    level="warning",
+                    channel_id=v.channel_id,
+                    video_id=v.id,
+                )
+            elif kind == ErrorKind.PERMANENT or v.attempts >= MAX_ATTEMPTS:
                 v.status, v.next_attempt_at = VideoStatus.FAILED, None
                 activity.record(
                     s,
@@ -366,6 +381,10 @@ class DownloadQueue:
                     video_id=v.id,
                 )
             s.add(v)
+
+
+def _has_file(v: Video) -> bool:
+    return bool(v.file_path) and (get_env().media_dir / v.file_path).is_file()  # type: ignore[operator]
 
 
 def recover_interrupted() -> None:

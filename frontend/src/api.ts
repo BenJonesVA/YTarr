@@ -156,7 +156,8 @@ function errorMessage(detail: unknown, fallback: string): string {
 
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
-  if (init.body && !(init.body instanceof FormData)) headers.set("Content-Type", "application/json");
+  if (init.body && !(init.body instanceof FormData))
+    headers.set("Content-Type", "application/json");
   const res = await fetch(path, { ...init, headers, credentials: "same-origin" });
   if (!res.ok) {
     let detail: unknown = res.statusText;
@@ -180,3 +181,48 @@ export const put = <T>(path: string, body: unknown) =>
 export const patch = <T>(path: string, body: unknown) =>
   api<T>(path, { method: "PATCH", body: JSON.stringify(body) });
 export const del = <T>(path: string) => api<T>(path, { method: "DELETE" });
+
+export type VideoAction = "download" | "redownload" | "delete" | "ignore";
+
+export interface ChannelChanges {
+  queue: number;
+  skip: number;
+  reclassify: number;
+  queue_examples: string[];
+  skip_examples: string[];
+  needs_listing: boolean;
+}
+
+export interface BulkResult {
+  done: number;
+  skipped: { id: string; reason: string }[];
+  freed_bytes: number;
+}
+
+export interface HealthCheck {
+  level: "error" | "warning" | "info";
+  source: string;
+  message: string;
+  link: string | null;
+}
+
+export interface JobInfo {
+  id: string;
+  name: string;
+  running: boolean;
+  next_run: string | null;
+  last: {
+    started_at: string;
+    finished_at: string;
+    seconds: number;
+    ok: boolean;
+    error: string | null;
+    summary: string | null;
+  } | null;
+}
+
+export interface ImportRow {
+  id: string;
+  name: string;
+  subscribed: boolean;
+}

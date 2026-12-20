@@ -5,6 +5,7 @@ import {
   Center,
   Group,
   Loader,
+  SegmentedControl,
   SimpleGrid,
   Stack,
   Text,
@@ -12,12 +13,13 @@ import {
   Title,
 } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
-import { IconPlus, IconSearch } from "@tabler/icons-react";
+import { IconFileImport, IconPlus, IconSearch } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { api, type Channel } from "../api";
 import { AddChannelModal } from "../components/AddChannelModal";
+import { ImportModal } from "../components/ImportModal";
 import { ChannelAvatar } from "../components/ChannelAvatar";
 import { ago, bytes } from "../format";
 
@@ -70,13 +72,23 @@ function ChannelCard({ channel: c }: { channel: Channel }) {
 
 export function ChannelsPage() {
   const [opened, { open, close }] = useDisclosure(false);
+  const [importOpen, importModal] = useDisclosure(false);
   const [search, setSearch] = useState("");
+  const [params, setParams] = useSearchParams();
+  const show = params.get("f") ?? "all";
   const channels = useQuery({
     queryKey: ["channels"],
     queryFn: () => api<Channel[]>("/api/channels"),
   });
-  const list = (channels.data ?? []).filter((c) =>
-    `${c.name} ${c.handle ?? ""}`.toLowerCase().includes(search.toLowerCase()),
+  const matches: Record<string, (c: Channel) => boolean> = {
+    all: () => true,
+    paused: (c) => c.paused,
+    error: (c) => !!c.sync_error || c.terminated,
+  };
+  const list = (channels.data ?? []).filter(
+    (c) =>
+      matches[show]?.(c) !== false &&
+      `${c.name} ${c.handle ?? ""}`.toLowerCase().includes(search.toLowerCase()),
   );
 
   return (
@@ -90,11 +102,31 @@ export function ChannelsPage() {
             value={search}
             onChange={(e) => setSearch(e.currentTarget.value)}
           />
+          <Button
+            variant="default"
+            leftSection={<IconFileImport size={18} />}
+            onClick={importModal.open}
+          >
+            Import
+          </Button>
           <Button leftSection={<IconPlus size={18} />} onClick={open}>
             Add channel
           </Button>
         </Group>
       </Group>
+      {(channels.data?.length ?? 0) > 0 && (
+        <SegmentedControl
+          w="fit-content"
+          size="xs"
+          value={show}
+          onChange={(v) => setParams(v === "all" ? {} : { f: v })}
+          data={[
+            { value: "all", label: `All ${channels.data?.length ?? ""}` },
+            { value: "paused", label: "Paused" },
+            { value: "error", label: "Problems" },
+          ]}
+        />
+      )}
       {channels.isPending ? (
         <Center p="xl">
           <Loader />
@@ -103,7 +135,12 @@ export function ChannelsPage() {
         <Card withBorder p="xl">
           <Stack align="center">
             <Text>No channels yet.</Text>
-            <Button onClick={open}>Add your first channel</Button>
+            <Group>
+              <Button onClick={open}>Add your first channel</Button>
+              <Button variant="default" onClick={importModal.open}>
+                Import from YouTube
+              </Button>
+            </Group>
           </Stack>
         </Card>
       ) : (
@@ -114,6 +151,7 @@ export function ChannelsPage() {
         </SimpleGrid>
       )}
       <AddChannelModal opened={opened} onClose={close} />
+      <ImportModal opened={importOpen} onClose={importModal.close} />
     </Stack>
   );
 }

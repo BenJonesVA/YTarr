@@ -1,11 +1,19 @@
 import { AppShell, Badge, Burger, Group, NavLink, Text, Title } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
-import { IconDownload, IconLogout, IconSettings, IconVideo } from "@tabler/icons-react";
+import {
+  IconActivity,
+  IconDownload,
+  IconHeartbeat,
+  IconLogout,
+  IconSettings,
+  IconVideo,
+} from "@tabler/icons-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext } from "react";
 import { NavLink as RouterLink, Outlet, useLocation } from "react-router";
 import { api, post, type Progress, type QueueState } from "../api";
 import { useLiveEvents } from "../events";
+import { useHealth } from "../pages/SystemPage";
 
 const LiveContext = createContext<Record<string, Progress>>({});
 export const useLiveProgress = () => useContext(LiveContext);
@@ -20,11 +28,18 @@ export function Layout() {
     queryFn: () => api<QueueState>("/api/queue"),
     refetchInterval: 30_000,
   });
+  const health = useHealth();
+  const problems = (health.data ?? []).filter((c) => c.level !== "info");
   const active = Object.keys(progress).length;
   const queued = queue.data?.queued_total ?? 0;
 
   const links = [
-    { to: "/", label: "Channels", icon: IconVideo, match: (p: string) => p === "/" || p.startsWith("/channels") },
+    {
+      to: "/",
+      label: "Channels",
+      icon: IconVideo,
+      match: (p: string) => p === "/" || p.startsWith("/channels"),
+    },
     {
       to: "/queue",
       label: "Queue",
@@ -32,7 +47,26 @@ export function Layout() {
       match: (p: string) => p === "/queue",
       badge: active + queued || null,
     },
-    { to: "/settings", label: "Settings", icon: IconSettings, match: (p: string) => p === "/settings" },
+    {
+      to: "/activity",
+      label: "Activity",
+      icon: IconActivity,
+      match: (p: string) => p === "/activity",
+    },
+    {
+      to: "/system",
+      label: "System",
+      icon: IconHeartbeat,
+      match: (p: string) => p === "/system",
+      badge: problems.length || null,
+      badgeColor: problems.some((c) => c.level === "error") ? "red" : "orange",
+    },
+    {
+      to: "/settings",
+      label: "Settings",
+      icon: IconSettings,
+      match: (p: string) => p === "/settings",
+    },
   ];
 
   const logout = async () => {
@@ -70,7 +104,12 @@ export function Layout() {
                 onClick={close}
                 rightSection={
                   l.badge ? (
-                    <Badge size="sm" variant="filled" circle={l.badge < 10}>
+                    <Badge
+                      size="sm"
+                      variant="filled"
+                      circle={l.badge < 10}
+                      color={"badgeColor" in l ? l.badgeColor : undefined}
+                    >
                       {l.badge}
                     </Badge>
                   ) : null
