@@ -55,11 +55,12 @@ const icon = {
 };
 const color = { error: "red", warning: "orange", info: "blue" } as const;
 
-export const useHealth = () =>
+export const useHealth = (enabled = true) =>
   useQuery({
     queryKey: ["health"],
     queryFn: () => api<HealthCheck[]>("/api/system/health"),
     refetchInterval: 60_000,
+    enabled,
   });
 
 function Health() {

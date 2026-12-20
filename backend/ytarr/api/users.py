@@ -1,0 +1,208 @@
+"""Users (admin) and each person's own profile: YouTube handle and private YouTube cookies."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, UploadFile
+from pydantic import BaseModel, Field
+from sqlmodel import Session, col, func, select
+
+from ytarr.auth import require_admin, require_user, user_dto
+from ytarr.db.models import ChannelRequest, Recommendation, RequestStatus, Role, User
+from ytarr.db.session import get_session
+from ytarr.services import activity, crypto
+from ytarr.services import channels as channel_svc
+from ytarr.services.youtube_urls import InvalidChannelInput
+from ytarr.services.ytdlp import Throttled, YtdlpError, run_op
+
+router = APIRouter(prefix="/api", tags=["users"])
+MAX_COOKIES_BYTES = 1024 * 1024
+_COOKIE_DOMAINS = ("youtube.com", "google.com")
+
+
+# ---- admin: everyone ----
+
+
+def _admin_dto(u: User, pending: int) -> dict[str, Any]:
+    return user_dto(u) | {
+        "plex_username": u.plex_username,
+        "plex_owner": u.plex_owner,
+        "local": u.password_hash is not None,
+        "auto_approve": u.auto_approve,
+        "yt_handle": u.yt_handle,
+        "yt_cookies": u.yt_cookies_enc is not None,
+        "created_at": u.created_at,
+        "last_login_at": u.last_login_at,
+        "pending_requests": pending,
+    }
+
+
+@router.get("/users", dependencies=[Depends(require_admin)])
+def list_users(s: Session = Depends(get_session)) -> list[dict[str, Any]]:
+    pending = dict(
+        s.exec(
+            select(ChannelRequest.user_id, func.count())
+            .where(ChannelRequest.status == RequestStatus.PENDING)
+            .group_by(col(ChannelRequest.user_id))
+        ).all()
+    )
+    users = s.exec(select(User).order_by(col(User.role), col(User.username))).all()
+    return [_admin_dto(u, pending.get(u.id or 0, 0)) for u in users]
+
+
+class UserPatch(BaseModel):
+    role: Role | None = None
+    auto_approve: bool | None = None
+
+
+def _admins(s: Session) -> int:
+    return len(s.exec(select(User.id).where(User.role == Role.ADMIN)).all())
+
+
+@router.patch("/users/{user_id}")
+def patch_user(
+    user_id: int,
+    body: UserPatch,
+    me: User = Depends(require_admin),
+    s: Session = Depends(get_session),
+) -> dict[str, Any]:
+    u = s.get(User, user_id)
+    if u is None:
+        raise HTTPException(404, "No such user")
+    if body.role is not None and body.role != u.role:
+        if u.role == Role.ADMIN and _admins(s) <= 1:
+            raise HTTPException(409, "YTarr needs at least one admin")
+        u.role = body.role
+        activity.record(s, "users", f"{me.username} made {u.username} {body.role.value}")
+    if body.auto_approve is not None:
+        u.auto_approve = body.auto_approve
+    s.add(u)
+    s.commit()
+    return _admin_dto(u, 0)
+
+
+@router.delete("/users/{user_id}")
+def delete_user(
+    user_id: int, me: User = Depends(require_admin), s: Session = Depends(get_session)
+) -> dict[str, bool]:
+    u = s.get(User, user_id)
+    if u is None:
+        raise HTTPException(404, "No such user")
+    if u.id == me.id:
+        raise HTTPException(409, "You can't remove yourself")
+    if u.role == Role.ADMIN and _admins(s) <= 1:
+        raise HTTPException(409, "YTarr needs at least one admin")
+    activity.record(s, "users", f"{me.username} removed {u.username}")
+    s.delete(u)  # their requests and recommendations go with them (ON DELETE CASCADE)
+    s.commit()
+    return {"ok": True}
+
+
+# ---- everyone: their own profile ----
+
+
+def _profile(u: User) -> dict[str, Any]:
+    return user_dto(u) | {
+        "auto_approve": u.auto_approve,
+        "yt_handle": u.yt_handle,
+        "yt_channel_id": u.yt_channel_id,
+        "yt_cookies": u.yt_cookies_enc is not None,
+        "yt_feed_ok_at": u.yt_feed_ok_at,
+        "yt_feed_error": u.yt_feed_error,
+        "recs_refreshed_at": u.recs_refreshed_at,
+        "plex_history": bool((u.plex_watch or {}).get("watched")),
+    }
+
+
+@router.get("/me/profile")
+def get_profile(me: User = Depends(require_user)) -> dict[str, Any]:
+    return _profile(me)
+
+
+class HandleBody(BaseModel):
+    handle: str = Field("", max_length=200)
+
+
+@router.put("/me/youtube")
+async def set_handle(
+    body: HandleBody, me: User = Depends(require_user), s: Session = Depends(get_session)
+) -> dict[str, Any]:
+    raw = body.handle.strip()
+    if not raw:
+        me.yt_handle = me.yt_channel_id = None
+    else:
+        if not raw.startswith(("@", "http", "UC", "www.", "youtube.com")):
+            raw = "@" + raw
+        try:
+            meta = await channel_svc.resolve(raw)
+        except InvalidChannelInput as e:
+            raise HTTPException(422, str(e)) from e
+        except Throttled as e:
+            raise HTTPException(503, str(e)) from e
+        except YtdlpError as e:
+            raise HTTPException(422, f"Couldn't find that channel: {e.classified.summary}") from e
+        me.yt_handle = meta.get("handle") or raw
+        me.yt_channel_id = meta["id"]
+    s.add(me)
+    s.commit()
+    return _profile(me)
+
+
+def clean_cookies(text: str) -> str:
+    """Keep only YouTube/Google cookies from a Netscape cookies.txt; reject anything else."""
+    keep = ["# Netscape HTTP Cookie File"]
+    for line in text.splitlines():
+        if not line.strip() or (line.startswith("#") and not line.startswith("#HttpOnly_")):
+            continue
+        parts = line.split("\t")
+        if len(parts) != 7:
+            raise HTTPException(422, "That isn't a cookies.txt file (Netscape format)")
+        domain = parts[0].removeprefix("#HttpOnly_").lstrip(".").lower()
+        if any(domain == d or domain.endswith("." + d) for d in _COOKIE_DOMAINS):
+            keep.append(line)
+    if len(keep) == 1:
+        raise HTTPException(422, "No YouTube cookies in that file")
+    return "\n".join(keep) + "\n"
+
+
+@router.post("/me/youtube/cookies")
+async def upload_cookies(
+    file: UploadFile, me: User = Depends(require_user), s: Session = Depends(get_session)
+) -> dict[str, Any]:
+    data = await file.read(MAX_COOKIES_BYTES + 1)
+    if len(data) > MAX_COOKIES_BYTES:
+        raise HTTPException(413, "Cookies file is too large")
+    try:
+        cookies = clean_cookies(data.decode("utf-8"))
+    except UnicodeDecodeError as e:
+        raise HTTPException(422, "That isn't a text file") from e
+    try:
+        res = await run_op("feed", url=":ytrec", limit=3, timeout=120, user_cookies=cookies)
+    except Throttled as e:
+        raise HTTPException(503, str(e)) from e
+    except YtdlpError as e:
+        raise HTTPException(422, f"YouTube refused these cookies: {e.classified.summary}") from e
+    if not res.get("entries"):
+        raise HTTPException(
+            422, "YouTube didn't recognise these cookies as signed in. Export them again."
+        )
+    me.yt_cookies_enc = crypto.encrypt(cookies)
+    me.yt_feed_error = None
+    s.add(me)
+    s.commit()
+    return _profile(me)
+
+
+@router.delete("/me/youtube/cookies")
+def delete_cookies(me: User = Depends(require_user), s: Session = Depends(get_session)) -> dict:
+    me.yt_cookies_enc = None
+    me.yt_feed_error = None
+    me.yt_feed_ok_at = None
+    # Forget what came only from their YouTube account.
+    for r in s.exec(select(Recommendation).where(Recommendation.user_id == me.id)).all():
+        if not r.dismissed:
+            s.delete(r)
+    s.add(me)
+    s.commit()
+    return _profile(me)

@@ -12,7 +12,7 @@ from sqlalchemy import func
 from sqlmodel import Session, select
 
 from ytarr.api.channels import video_dto
-from ytarr.auth import require_user
+from ytarr.auth import require_admin, require_user
 from ytarr.db.models import ActivityEvent, Channel, Video, VideoStatus
 from ytarr.db.session import get_session
 from ytarr.services import activity, cleanup, hub, videos
@@ -20,6 +20,7 @@ from ytarr.services.queue import queue
 from ytarr.services.ytdlp import paused_until
 
 router = APIRouter(prefix="/api", tags=["queue"], dependencies=[Depends(require_user)])
+admin = [Depends(require_admin)]  # everything but the live event stream
 
 
 def _with_channel(s: Session, rows: list[Video]) -> list[dict[str, Any]]:
@@ -27,7 +28,7 @@ def _with_channel(s: Session, rows: list[Video]) -> list[dict[str, Any]]:
     return [video_dto(v) | {"channel_name": names.get(v.channel_id)} for v in rows]
 
 
-@router.get("/queue")
+@router.get("/queue", dependencies=admin)
 def get_queue(s: Session = Depends(get_session)) -> dict[str, Any]:
     queued_q = select(Video).where(Video.status == VideoStatus.QUEUED)
     queued_total = s.exec(select(func.count()).select_from(queued_q.subquery())).one()
@@ -58,7 +59,7 @@ def get_queue(s: Session = Depends(get_session)) -> dict[str, Any]:
     }
 
 
-@router.get("/activity")
+@router.get("/activity", dependencies=admin)
 def get_activity(
     limit: int = Query(100, ge=1, le=500),
     before: int | None = Query(None, description="only events with a smaller id (paging)"),
@@ -93,7 +94,7 @@ class Bulk(BaseModel):
     action: videos.Action
 
 
-@router.post("/videos/bulk")
+@router.post("/videos/bulk", dependencies=admin)
 def bulk(body: Bulk, s: Session = Depends(get_session)) -> dict[str, Any]:
     """Apply one action to many videos; ones it doesn't apply to are reported, not errors."""
     done, freed = 0, 0
@@ -125,7 +126,7 @@ def bulk(body: Bulk, s: Session = Depends(get_session)) -> dict[str, Any]:
     return {"done": done, "skipped": skipped, "freed_bytes": freed}
 
 
-@router.post("/videos/{video_id}/{action}")
+@router.post("/videos/{video_id}/{action}", dependencies=admin)
 def video_action(
     video_id: str, action: videos.Action, s: Session = Depends(get_session)
 ) -> dict[str, Any]:
@@ -141,7 +142,7 @@ def video_action(
     return video_dto(v) | {"freed_bytes": freed}
 
 
-@router.post("/queue/retry-failed")
+@router.post("/queue/retry-failed", dependencies=admin)
 def retry_failed(s: Session = Depends(get_session)) -> dict[str, int]:
     rows = s.exec(select(Video).where(Video.status == VideoStatus.FAILED)).all()
     for v in rows:

@@ -39,11 +39,12 @@ import { describe } from "../components/RuleBuilder";
 import { ConfirmDelete, useVideoAction } from "../components/VideoActions";
 import { ago, bytes, date } from "../format";
 
-export function useLeaving() {
+export function useLeaving(enabled = true) {
   return useQuery({
     queryKey: ["cleanup", "leaving"],
     queryFn: () => api<VideoList>("/api/cleanup/leaving"),
     refetchInterval: 300_000,
+    enabled,
   });
 }
 

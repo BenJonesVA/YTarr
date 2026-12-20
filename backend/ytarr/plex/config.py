@@ -29,6 +29,10 @@ class PlexSettings(BaseModel):
     leaving_collection: bool = True
     collection_name: str = Field("Leaving Soon", min_length=1, max_length=100)
 
+    # Sign-in: people the Plex server is shared with may sign in to YTarr (as regular users).
+    allow_shared_users: bool = True
+    machine_id: str = ""  # the server's id, remembered for sign-in when Plex is briefly down
+
     # Plex calls the metadata provider without logging in; this secret in its URL stands in.
     provider_token: str = Field(default_factory=lambda: secrets.token_urlsafe(18))
     client_id: str = Field(default_factory=lambda: str(uuid.uuid4()))

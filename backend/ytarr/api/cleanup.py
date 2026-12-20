@@ -7,13 +7,13 @@ from sqlalchemy import func
 from sqlmodel import Session, col, select
 
 from ytarr.api.channels import video_dto
-from ytarr.auth import require_user
+from ytarr.auth import require_admin
 from ytarr.db.models import Channel, CleanupEvent, RuleGroup, Video, utcnow
 from ytarr.db.session import get_session
 from ytarr.rules import schema
 from ytarr.services import activity, cleanup
 
-router = APIRouter(prefix="/api/cleanup", tags=["cleanup"], dependencies=[Depends(require_user)])
+router = APIRouter(prefix="/api/cleanup", tags=["cleanup"], dependencies=[Depends(require_admin)])
 PREVIEW_ITEMS = 200
 
 

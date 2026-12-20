@@ -325,6 +325,7 @@ export interface PlexSettings {
   sync_minutes: number;
   leaving_collection: boolean;
   collection_name: string;
+  allow_shared_users: boolean;
   configured: boolean;
   provider_url: string;
   library_subdir: string;
@@ -347,4 +348,92 @@ export interface PlexTest {
     machine_id: string | null;
   };
   sections: PlexSection[];
+}
+
+// ---- users, requests, recommendations ----
+
+export interface UserRow {
+  id: number;
+  name: string;
+  role: "admin" | "user";
+  thumb: string | null;
+  plex: boolean;
+  plex_username: string | null;
+  plex_owner: boolean;
+  local: boolean;
+  auto_approve: boolean;
+  yt_handle: string | null;
+  yt_cookies: boolean;
+  created_at: string;
+  last_login_at: string | null;
+  pending_requests: number;
+}
+
+export interface Profile {
+  id: number;
+  name: string;
+  role: "admin" | "user";
+  thumb: string | null;
+  plex: boolean;
+  auto_approve: boolean;
+  yt_handle: string | null;
+  yt_channel_id: string | null;
+  yt_cookies: boolean;
+  yt_feed_ok_at: string | null;
+  yt_feed_error: string | null;
+  recs_refreshed_at: string | null;
+  plex_history: boolean;
+}
+
+export type RequestStatus = "pending" | "approved" | "declined" | "added";
+
+export interface ChannelRequest {
+  id: number;
+  user_id: number;
+  user: string | null;
+  channel_id: string;
+  name: string;
+  handle: string | null;
+  avatar_url: string | null;
+  status: RequestStatus;
+  note: string | null;
+  created_at: string;
+  decided_at: string | null;
+  decided_by: string | null;
+}
+
+export interface RecVideo {
+  id: string;
+  title: string;
+  thumb: string | null;
+}
+
+export interface Recommendation {
+  id: number;
+  channel_id: string;
+  name: string;
+  handle: string | null;
+  thumb_url: string | null;
+  score: number;
+  reasons: string[];
+  videos: RecVideo[];
+  refreshed_at: string;
+}
+
+export interface UpNext {
+  id: string;
+  title: string;
+  channel_id: string;
+  channel_name: string;
+  published_at: string | null;
+  duration: number | null;
+}
+
+export interface Recommendations {
+  channels: Recommendation[];
+  up_next: UpNext[];
+  refreshed_at: string | null;
+  refreshing: boolean;
+  next_refresh_allowed: string | null;
+  sources: { youtube_account: boolean; youtube_handle: boolean; plex: boolean };
 }

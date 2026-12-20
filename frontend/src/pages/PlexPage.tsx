@@ -25,6 +25,7 @@ import { IconCheck, IconCopy, IconPlugConnected, IconRefresh } from "@tabler/ico
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { usePlexPin } from "../components/usePlexPin";
 import { api, post, put, type PlexSection, type PlexSettings, type PlexTest } from "../api";
 
 function Section({
@@ -49,54 +50,6 @@ function Section({
 
 const errMsg = (e: unknown) => (e as Error).message;
 
-/** Sign in on plex.tv in a popup; the server polls for the token and keeps it. */
-function usePlexSignIn(onDone: () => void) {
-  const [waiting, setWaiting] = useState(false);
-  const timer = useRef<number | null>(null);
-  useEffect(() => () => void (timer.current && window.clearInterval(timer.current)), []);
-
-  const start = async () => {
-    const popup = window.open("", "plex-auth", "width=600,height=750");
-    try {
-      const pin = await post<{ id: number; auth_url: string }>("/api/plex/pin");
-      if (popup) popup.location.href = pin.auth_url;
-      else window.open(pin.auth_url, "_blank");
-      setWaiting(true);
-      const started = Date.now();
-      timer.current = window.setInterval(async () => {
-        const stop = () => {
-          if (timer.current) window.clearInterval(timer.current);
-          setWaiting(false);
-        };
-        if (Date.now() - started > 5 * 60_000) {
-          stop();
-          notifications.show({
-            color: "orange",
-            message: "Plex sign-in timed out",
-          });
-          return;
-        }
-        try {
-          const r = await api<{ done: boolean }>(`/api/plex/pin/${pin.id}`);
-          if (r.done) {
-            stop();
-            popup?.close();
-            notifications.show({ color: "teal", message: "Signed in to Plex" });
-            onDone();
-          }
-        } catch (e) {
-          stop();
-          notifications.show({ color: "red", message: errMsg(e) });
-        }
-      }, 2000);
-    } catch (e) {
-      popup?.close();
-      notifications.show({ color: "red", message: errMsg(e) });
-    }
-  };
-  return { start, waiting };
-}
-
 export function PlexPage() {
   const qc = useQueryClient();
   const plex = useQuery({
@@ -119,7 +72,10 @@ export function PlexPage() {
           }
         : f,
     );
-  const signIn = usePlexSignIn(() => qc.invalidateQueries({ queryKey: ["plex"] }));
+  const signIn = usePlexPin("/api/plex/pin", () => {
+    notifications.show({ color: "teal", message: "Signed in to Plex" });
+    qc.invalidateQueries({ queryKey: ["plex"] });
+  });
   const save = useMutation({
     mutationFn: (f: PlexSettings) => put<PlexSettings>("/api/plex", f),
     onSuccess: (s) => {
@@ -340,6 +296,20 @@ export function PlexPage() {
             onChange={(e) => set("collection_name", e.currentTarget.value)}
           />
         )}
+      </Section>
+
+      <Section title="Signing in to YTarr">
+        <Text size="sm" c="dimmed">
+          Anyone with a Plex account can use Sign in with Plex on YTarr's login page. The server's
+          owner becomes an admin. People you share this Plex server with get their own
+          recommendations and can request channels for you to approve.
+        </Text>
+        <Switch
+          label="Let people this Plex server is shared with sign in"
+          description="Turn off to keep YTarr to admins. People who already signed in are kept out too."
+          checked={form.allow_shared_users}
+          onChange={(e) => set("allow_shared_users", e.currentTarget.checked)}
+        />
       </Section>
 
       <Section title="Metadata provider">

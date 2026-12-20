@@ -81,16 +81,20 @@ def clear_throttle() -> None:
 
 
 @asynccontextmanager
-async def private_cookies() -> AsyncIterator[str | None]:
+async def private_cookies(content: str | None = None) -> AsyncIterator[str | None]:
+    """A throwaway cookies file: a copy of the uploaded one, or ``content`` (one user's cookies)."""
     src = get_env().cookies_path
-    if not src.exists():
+    if content is None and not src.exists():
         yield None
         return
     fd, tmp = tempfile.mkstemp(prefix="cookies-", suffix=".txt", dir=get_env().temp_dir)
     os.close(fd)
     try:
-        shutil.copyfile(src, tmp)
         os.chmod(tmp, 0o600)
+        if content is None:
+            shutil.copyfile(src, tmp)
+        else:
+            Path(tmp).write_text(content)
         yield tmp
     except OSError:
         log.error("could not copy cookies file; running without cookies")
@@ -106,13 +110,18 @@ def subprocess_env() -> dict[str, str]:
     return env
 
 
-async def run_op(op: str, timeout: float = 300, **params: Any) -> Any:
-    """Run a ytdlp_ops operation in a fresh subprocess; raises YtdlpError / Throttled."""
+async def run_op(
+    op: str, timeout: float = 300, *, user_cookies: str | None = None, **params: Any
+) -> Any:
+    """Run a ytdlp_ops operation in a fresh subprocess; raises YtdlpError / Throttled.
+
+    ``user_cookies``: one person's cookies.txt, used instead of the shared cookies file.
+    """
     if (until := paused_until()) is not None:
         raise Throttled(until)
     with session_scope() as s:
         app = settings_svc.load_settings(s)
-    async with private_cookies() as cookiefile:
+    async with private_cookies(user_cookies) as cookiefile:
         req = {
             "op": op,
             "cookiefile": cookiefile,

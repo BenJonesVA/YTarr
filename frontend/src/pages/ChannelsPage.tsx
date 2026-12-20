@@ -13,13 +13,15 @@ import {
   Title,
 } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
-import { IconFileImport, IconPlus, IconSearch } from "@tabler/icons-react";
+import { IconFileImport, IconInbox, IconPlus, IconSearch } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { api, type Channel } from "../api";
+import { useIsAdmin } from "../auth";
 import { AddChannelModal } from "../components/AddChannelModal";
 import { ImportModal } from "../components/ImportModal";
+import { RequestChannelModal } from "../components/RequestChannelModal";
 import { ChannelAvatar } from "../components/ChannelAvatar";
 import { ago, bytes } from "../format";
 
@@ -71,6 +73,7 @@ function ChannelCard({ channel: c }: { channel: Channel }) {
 }
 
 export function ChannelsPage() {
+  const admin = useIsAdmin();
   const [opened, { open, close }] = useDisclosure(false);
   const [importOpen, importModal] = useDisclosure(false);
   const [search, setSearch] = useState("");
@@ -102,16 +105,24 @@ export function ChannelsPage() {
             value={search}
             onChange={(e) => setSearch(e.currentTarget.value)}
           />
-          <Button
-            variant="default"
-            leftSection={<IconFileImport size={18} />}
-            onClick={importModal.open}
-          >
-            Import
-          </Button>
-          <Button leftSection={<IconPlus size={18} />} onClick={open}>
-            Add channel
-          </Button>
+          {admin ? (
+            <>
+              <Button
+                variant="default"
+                leftSection={<IconFileImport size={18} />}
+                onClick={importModal.open}
+              >
+                Import
+              </Button>
+              <Button leftSection={<IconPlus size={18} />} onClick={open}>
+                Add channel
+              </Button>
+            </>
+          ) : (
+            <Button leftSection={<IconInbox size={18} />} onClick={open}>
+              Request a channel
+            </Button>
+          )}
         </Group>
       </Group>
       {(channels.data?.length ?? 0) > 0 && (
@@ -135,12 +146,16 @@ export function ChannelsPage() {
         <Card withBorder p="xl">
           <Stack align="center">
             <Text>No channels yet.</Text>
-            <Group>
-              <Button onClick={open}>Add your first channel</Button>
-              <Button variant="default" onClick={importModal.open}>
-                Import from YouTube
-              </Button>
-            </Group>
+            {admin ? (
+              <Group>
+                <Button onClick={open}>Add your first channel</Button>
+                <Button variant="default" onClick={importModal.open}>
+                  Import from YouTube
+                </Button>
+              </Group>
+            ) : (
+              <Button onClick={open}>Request a channel</Button>
+            )}
           </Stack>
         </Card>
       ) : (
@@ -150,8 +165,14 @@ export function ChannelsPage() {
           ))}
         </SimpleGrid>
       )}
-      <AddChannelModal opened={opened} onClose={close} />
-      <ImportModal opened={importOpen} onClose={importModal.close} />
+      {admin ? (
+        <>
+          <AddChannelModal opened={opened} onClose={close} />
+          <ImportModal opened={importOpen} onClose={importModal.close} />
+        </>
+      ) : (
+        <RequestChannelModal opened={opened} onClose={close} />
+      )}
     </Stack>
   );
 }

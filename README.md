@@ -5,7 +5,8 @@ new uploads, downloads them with [yt-dlp](https://github.com/yt-dlp/yt-dlp), and
 Plex shows each channel as a TV show: the channel avatar is the poster, one season per year, and
 each video is an episode.
 
-> **Status:** Phase 4 (Plex). See [SPEC.md](SPEC.md) and [docs/DESIGN.md](docs/DESIGN.md).
+> **Status:** Phase 5 (users and recommendations). See [SPEC.md](SPEC.md) and
+> [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Features (so far)
 
@@ -25,7 +26,7 @@ each video is an episode.
 - Import your YouTube subscriptions from a Google Takeout `subscriptions.csv`
 - Activity log with filters; a System page with health checks, scheduled jobs (with "Run now"),
   yt-dlp version and disk space
-- Live progress in the web UI; single admin login
+- Live progress in the web UI
 - Cleanup rules, Maintainerr-style: build conditions in the UI (age, days since download,
   duration, size, title, Short/livestream, channel, position in channel, channel size, free disk
   space) with nested all/any groups, and preview what a rule picks before saving it. Matched
@@ -34,6 +35,12 @@ each video is an episode.
 - Plex (optional): scans a channel's folder as soon as videos arrive or go, reads what you've
   watched so rules can use it, keeps a "Leaving soon" collection, and serves Plex the channel
   and video details as a custom metadata provider
+- Users: **Sign in with Plex** for anyone your Plex server is shared with (the owner is an
+  admin). Everyone else gets a **For you** page and can request channels for an admin to approve,
+  Seerr-style, or have them added automatically.
+- Recommendations: channels you might like, from your YouTube Home feed, subscriptions and
+  history (with your own YouTube cookies), your public YouTube playlists, and what you watch in
+  Plex. Plus an "Up next" list of new, unwatched downloads from the channels you watch most.
 
 ## Install (Docker)
 
@@ -163,6 +170,40 @@ needs a Plex Media Server with custom metadata providers (tested on 1.43.6).
 
 The provider URL contains a secret, because Plex can't log in. **Make a new URL** replaces it
 (then click **Add to Plex** again).
+
+## Users and requests
+
+- **Admins** do everything. The first account (password, set up on first run) is an admin, and
+  so is the Plex server's owner when they sign in with Plex.
+- **Sign in with Plex** appears on the login page once YTarr is connected to Plex with a token.
+  Anyone who can open your Plex server can sign in and becomes a **user**. Turn this off on the
+  Plex page (**Let people this Plex server is shared with sign in**).
+- **Users** see the channel library, their **For you** page and their **Requests**. A request
+  waits for an admin unless the admin turns on **auto-approve** for that person (Users page).
+- Removing someone deletes their requests, recommendations and saved cookies at once.
+
+## Recommendations
+
+Each person's **For you** page lists channels to add, with the reasons each was suggested, and
+an **Up next** list of new downloads from the channels they watch most in Plex. They refresh every
+12 hours, or on demand (at most every 10 minutes). Sources, strongest first:
+
+1. **Your YouTube account** (optional, on your **Profile**): YouTube only shows your Home feed,
+   subscriptions and watch history when you're signed in, so YTarr needs your browser's YouTube
+   cookies (export a `cookies.txt`, e.g. with "Get cookies.txt LOCALLY"). Your Home feed is
+   YouTube's own algorithm, so this source carries the most weight.
+2. **Your public YouTube profile** (`@handle`): channels in your public playlists.
+3. **What you watch in Plex** (Plex sign-in only): the channels you play most, then channels
+   they mention in video descriptions (collaborations, shout-outs) and creators in their public
+   playlists.
+
+Channels already in YTarr, already requested, your own, and ones you dismissed are left out.
+
+**About cookies:** they let anyone holding them act as your Google account on YouTube. YTarr
+keeps only the YouTube and Google lines, stores them encrypted with the instance's secret key,
+uses them only to read your feeds (never to download), never returns them through the API, and
+deletes them when you press **Remove**. A separate browser profile or a secondary Google account
+is a good idea. Cookies expire; YTarr says so on your profile when they stop working.
 
 ## Credits
 

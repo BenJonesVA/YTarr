@@ -1,0 +1,549 @@
+"""Plex sign-in, roles, channel requests, YouTube profile, and recommendations."""
+
+from __future__ import annotations
+
+import asyncio
+import re
+import time
+from collections.abc import Iterator
+from datetime import timedelta
+from typing import Any
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+from sqlmodel import select
+
+from tests.conftest import CID
+from tests.test_api import _login, client  # noqa: F401  (fixture)
+from tests.test_plex import FakePlex, configure
+from ytarr.config import Env
+from ytarr.db.models import (
+    Channel,
+    ChannelRequest,
+    Recommendation,
+    Role,
+    User,
+    Video,
+    VideoStatus,
+    utcnow,
+)
+from ytarr.db.session import session_scope
+from ytarr.plex import client as plex_client
+from ytarr.services import crypto, recommend
+from ytarr.services.ytdlp import YtdlpError
+
+OWNER, FRIEND, STRANGER = "tok-owner", "tok-friend", "tok-stranger"
+ACCOUNTS = {
+    OWNER: {"id": 100, "username": "owner", "thumb": "https://plex.tv/u/1.png", "owned": True},
+    FRIEND: {"id": 200, "username": "friend", "thumb": None, "owned": False},
+    "tok-friend2": {"id": 201, "username": "friend2", "thumb": None, "owned": False},
+    STRANGER: {"id": 300, "username": "stranger", "thumb": None, "owned": None},
+}
+
+
+def cid(n: int) -> str:
+    return f"UC{n:022d}"
+
+
+class Net:
+    """plex.tv plus a Plex server."""
+
+    def __init__(self) -> None:
+        self.pms = FakePlex()
+        self.pins: dict[int, str] = {}
+        self.next_token = OWNER
+        self.next_pin = 1
+
+    def __call__(self, req: httpx.Request) -> httpx.Response:
+        if req.url.host != "plex.tv":
+            return self.pms(req)
+        p, token = req.url.path, req.headers.get("X-Plex-Token")
+        if p == "/api/v2/pins" and req.method == "POST":
+            pid, self.next_pin = self.next_pin, self.next_pin + 1
+            self.pins[pid] = self.next_token
+            return httpx.Response(201, json={"id": pid, "code": f"code{pid}"})
+        if m := re.fullmatch(r"/api/v2/pins/(\d+)", p):
+            return httpx.Response(200, json={"authToken": self.pins[int(m.group(1))]})
+        acct = ACCOUNTS.get(token or "")
+        if acct is None:
+            return httpx.Response(401)
+        if p == "/api/v2/user":
+            return httpx.Response(200, json={k: acct[k] for k in ("id", "username", "thumb")})
+        if p == "/api/v2/resources":
+            mine = {"clientIdentifier": "other", "provides": "server", "owned": True}
+            if acct["owned"] is None:
+                return httpx.Response(200, json=[mine])
+            ours = {"clientIdentifier": "m1", "provides": "server", "owned": acct["owned"]}
+            return httpx.Response(200, json=[mine, ours])
+        return httpx.Response(404)
+
+
+@pytest.fixture
+def net(monkeypatch: pytest.MonkeyPatch, env: Env) -> Iterator[Net]:
+    fake = Net()
+    monkeypatch.setattr(plex_client, "transport", httpx.MockTransport(fake))
+    yield fake
+
+
+def browser(c: TestClient) -> TestClient:
+    """Another browser (own cookies) on the same running app."""
+    return TestClient(c.app)
+
+
+def plex_login(c: TestClient, net: Net, token: str) -> httpx.Response:
+    net.next_token = token
+    pin = c.post("/api/auth/plex/pin")
+    assert pin.status_code == 200, pin.text
+    return c.get(f"/api/auth/plex/pin/{pin.json()['id']}")
+
+
+@pytest.fixture
+def people(client: TestClient, net: Net) -> tuple[TestClient, TestClient]:  # noqa: F811
+    """(admin, regular user) browsers, both signed in with Plex."""
+    configure(token="servertoken")
+    assert plex_login(client, net, OWNER).status_code == 200
+    friend = browser(client)
+    assert plex_login(friend, net, FRIEND).status_code == 200
+    return client, friend
+
+
+# ---- sign-in ----
+
+
+def test_plex_sign_in_roles(client: TestClient, net: Net) -> None:  # noqa: F811
+    assert client.post("/api/auth/plex/pin").status_code == 409  # Plex not connected yet
+    configure(token="servertoken")
+    assert client.get("/api/auth/state").json()["plex_login"] is True
+
+    # A shared user can't be first: the owner sets YTarr up.
+    r = plex_login(client, net, FRIEND)
+    assert r.status_code == 403 and "owner" in r.json()["detail"]
+    r = plex_login(client, net, OWNER)
+    assert r.status_code == 200
+    assert r.json()["user"]["role"] == "admin"
+    state = client.get("/api/auth/state").json()
+    assert state["setup_required"] is False and state["user"]["name"] == "owner"
+    with session_scope() as s:
+        owner = s.exec(select(User).where(User.plex_id == 100)).one()
+        assert owner.plex_owner and owner.auto_approve and owner.password_hash is None
+
+    friend = browser(client)
+    r = plex_login(friend, net, FRIEND)
+    assert r.status_code == 200 and r.json()["user"]["role"] == "user"
+    stranger = browser(client)
+    r = plex_login(stranger, net, STRANGER)
+    assert r.status_code == 403 and "access" in r.json()["detail"]
+    assert stranger.get("/api/auth/me").status_code == 401
+
+    # A PIN started in one browser can't be finished in another.
+    net.next_token = FRIEND
+    pid = friend.post("/api/auth/plex/pin").json()["id"]
+    assert stranger.get(f"/api/auth/plex/pin/{pid}").status_code == 403
+    # ...and works once.
+    assert friend.get(f"/api/auth/plex/pin/{pid}").status_code == 200
+    assert friend.get(f"/api/auth/plex/pin/{pid}").status_code == 403
+
+    # Turning shared sign-in off keeps friends out but not the owner.
+    assert client.put("/api/plex", json={"allow_shared_users": False}).status_code == 200
+    assert plex_login(browser(client), net, FRIEND).status_code == 403
+    assert plex_login(browser(client), net, "tok-friend2").status_code == 403
+    assert plex_login(browser(client), net, OWNER).status_code == 200
+
+
+def test_local_admin_still_signs_in_and_removed_users_lose_access(
+    client: TestClient,  # noqa: F811
+    net: Net,
+) -> None:
+    _login(client)  # local password admin
+    configure(token="servertoken")
+    friend = browser(client)
+    assert plex_login(friend, net, FRIEND).status_code == 200
+    assert friend.get("/api/auth/me").json()["role"] == "user"
+    # The Plex owner joining later is an admin too.
+    owner = browser(client)
+    assert plex_login(owner, net, OWNER).json()["user"]["role"] == "admin"
+
+    users = client.get("/api/users").json()
+    assert {u["name"]: u["role"] for u in users} == {
+        "admin": "admin",
+        "owner": "admin",
+        "friend": "user",
+    }
+    fid = next(u["id"] for u in users if u["name"] == "friend")
+    assert client.delete(f"/api/users/{fid}").status_code == 200
+    assert friend.get("/api/auth/me").status_code == 401  # session dies with the account
+
+
+def test_admin_guards(people: tuple[TestClient, TestClient]) -> None:
+    admin, friend = people
+    users = admin.get("/api/users").json()
+    me = next(u for u in users if u["role"] == "admin")
+    fid = next(u["id"] for u in users if u["role"] == "user")
+    assert admin.patch(f"/api/users/{me['id']}", json={"role": "user"}).status_code == 409
+    assert admin.delete(f"/api/users/{me['id']}").status_code == 409
+    assert friend.patch(f"/api/users/{fid}", json={"role": "admin"}).status_code == 403
+    r = admin.patch(f"/api/users/{fid}", json={"role": "admin", "auto_approve": True})
+    assert r.json()["role"] == "admin" and r.json()["auto_approve"] is True
+    assert friend.get("/api/users").status_code == 200  # promotion applies at once
+    # Now there are two admins: the first can be demoted.
+    assert admin.patch(f"/api/users/{me['id']}", json={"role": "user"}).status_code == 200
+
+
+# Routes a regular user may call; everything else under /api is admin-only.
+USER_ROUTES = {
+    ("GET", "/api/health"),
+    ("GET", "/api/events"),
+    ("GET", "/api/channels"),
+    ("GET", "/api/channels/{channel_id}"),
+    ("GET", "/api/channels/{channel_id}/avatar"),
+    ("GET", "/api/channels/{channel_id}/videos"),
+    ("GET", "/api/requests"),
+    ("POST", "/api/requests"),
+    ("DELETE", "/api/requests/{request_id}"),
+    ("GET", "/api/recommendations"),
+    ("POST", "/api/recommendations/refresh"),
+    ("POST", "/api/recommendations/{rec_id}/dismiss"),
+    ("GET", "/api/me/profile"),
+    ("PUT", "/api/me/youtube"),
+    ("POST", "/api/me/youtube/cookies"),
+    ("DELETE", "/api/me/youtube/cookies"),
+}
+
+
+def test_regular_users_cannot_manage(people: tuple[TestClient, TestClient]) -> None:
+    _, friend = people
+    checked = 0
+    paths = friend.app.openapi()["paths"]  # type: ignore[attr-defined]
+    for path, ops in paths.items():
+        if not path.startswith("/api/") or path.startswith("/api/auth/"):
+            continue
+        for method in ops:
+            method = method.upper()
+            if (method, path) in USER_ROUTES:
+                continue
+            url = re.sub(r"\{[^}]+\}", "1", path)
+            r = friend.request(method, url)
+            assert r.status_code == 403, f"{method} {path} answered {r.status_code}"
+            checked += 1
+    assert checked > 30
+
+
+# ---- requests ----
+
+
+@pytest.fixture
+def two_channels(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fake_run_op(op: str, **kw: Any) -> Any:
+        if op == "channel_info":
+            other = "Other" in kw["url"] or cid(2) in kw["url"]
+            return {
+                "id": cid(2) if other else CID,
+                "name": "Other" if other else "Blender",
+                "handle": "@Other" if other else "@BlenderOfficial",
+                "description": "",
+                "avatar_url": "https://yt3/x.jpg",
+                "banner_url": None,
+            }
+        if op == "list_tab":
+            return {"entries": [], "missing_tab": False}
+        raise AssertionError(op)
+
+    monkeypatch.setattr("ytarr.services.channels.run_op", fake_run_op)
+
+
+def test_request_flow(people: tuple[TestClient, TestClient], two_channels: None) -> None:
+    admin, friend = people
+    r = friend.post("/api/requests", json={"channel": "@BlenderOfficial", "note": "please"})
+    assert r.status_code == 201 and r.json()["status"] == "pending"
+    rid = r.json()["id"]
+    assert friend.post("/api/requests", json={"channel": "@BlenderOfficial"}).status_code == 409
+    assert admin.get("/api/requests/count").json() == {"pending": 1}
+    assert friend.post(f"/api/requests/{rid}/approve").status_code == 403
+    assert admin.get("/api/requests").json()[0]["user"] == "friend"
+
+    r = admin.post(f"/api/requests/{rid}/approve", json={"backfill_mode": "last_n"})
+    assert r.status_code == 422  # last N needs a number
+    r = admin.post(f"/api/requests/{rid}/approve")
+    assert r.status_code == 200 and r.json()["status"] == "approved"
+    with session_scope() as s:
+        assert s.get(Channel, CID) is not None
+    assert admin.post(f"/api/requests/{rid}/approve").status_code == 409
+
+    # Another request for a channel YTarr has is simply marked added.
+    other = browser(admin)  # not signed in
+    assert admin.post("/api/requests", json={"channel": CID}).json()["status"] == "added"
+
+    # Decline, withdraw.
+    r = friend.post("/api/requests", json={"channel": "@Other"}).json()
+    assert friend.delete(f"/api/requests/{r['id']}").status_code == 200
+    r = friend.post("/api/requests", json={"channel": "@Other"}).json()
+    d = admin.post(f"/api/requests/{r['id']}/decline", json={"note": "not for us"}).json()
+    assert d["status"] == "declined" and d["note"] == "not for us"
+    assert friend.delete(f"/api/requests/{r['id']}").status_code == 409
+    mine = friend.get("/api/requests").json()
+    assert {x["name"]: x["status"] for x in mine} == {"Blender": "approved", "Other": "declined"}
+    assert other.get("/api/requests").status_code == 401
+
+
+def test_auto_approve(people: tuple[TestClient, TestClient], two_channels: None) -> None:
+    admin, friend = people
+    fid = friend.get("/api/auth/me").json()["id"]
+    admin.patch(f"/api/users/{fid}", json={"auto_approve": True})
+    r = friend.post("/api/requests", json={"channel": "@Other"})
+    assert r.json()["status"] == "approved" and r.json()["decided_by"] == "auto"
+    with session_scope() as s:
+        assert s.get(Channel, cid(2)) is not None
+
+
+# ---- YouTube profile ----
+
+COOKIES = (
+    "# Netscape HTTP Cookie File\n"
+    ".youtube.com\tTRUE\t/\tTRUE\t1999999999\tSID\tsecret-sid-value\n"
+    "#HttpOnly_.google.com\tTRUE\t/\tTRUE\t1999999999\tHSID\tsecret-hsid\n"
+    ".bank.example\tTRUE\t/\tTRUE\t1999999999\tsession\tbank-secret\n"
+)
+
+
+def test_youtube_profile_and_cookies(
+    people: tuple[TestClient, TestClient], two_channels: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, friend = people
+    r = friend.put("/api/me/youtube", json={"handle": "BlenderOfficial"})
+    assert r.json()["yt_channel_id"] == CID and r.json()["yt_handle"] == "@BlenderOfficial"
+
+    feed: list[dict[str, Any]] = []
+    seen: list[str | None] = []
+
+    async def fake_run_op(op: str, **kw: Any) -> Any:
+        assert op == "feed" and kw["url"] == ":ytrec"
+        seen.append(kw.get("user_cookies"))
+        return {"entries": feed}
+
+    monkeypatch.setattr("ytarr.api.users.run_op", fake_run_op)
+    files = {"file": ("cookies.txt", COOKIES, "text/plain")}
+    r = friend.post("/api/me/youtube/cookies", files=files)
+    assert r.status_code == 422 and "signed in" in r.json()["detail"]
+    feed.append({"kind": "video", "id": "aaaaaaaaaaa"})
+    r = friend.post("/api/me/youtube/cookies", files=files)
+    assert r.status_code == 200 and r.json()["yt_cookies"] is True
+    assert "bank-secret" not in (seen[-1] or "") and "secret-sid-value" in (seen[-1] or "")
+    assert "secret" not in r.text
+
+    with session_scope() as s:
+        u = s.exec(select(User).where(User.plex_id == 200)).one()
+        assert u.yt_cookies_enc and "secret-sid-value" not in u.yt_cookies_enc
+        plain = crypto.decrypt(u.yt_cookies_enc) or ""
+        assert "secret-sid-value" in plain and "secret-hsid" in plain
+        assert "bank" not in plain
+    bad = {"file": ("c.txt", "hello world\n", "text/plain")}
+    assert friend.post("/api/me/youtube/cookies", files=bad).status_code == 422
+    r = friend.delete("/api/me/youtube/cookies")
+    assert r.json()["yt_cookies"] is False
+
+
+# ---- recommendations ----
+
+
+def _v(vid: str, ch: str | None, name: str, handle: str | None = None) -> dict[str, Any]:
+    return {
+        "kind": "video",
+        "id": vid,
+        "title": f"t-{vid}",
+        "channel_id": ch,
+        "channel": name,
+        "handle": handle,
+        "thumb": None,
+        "url": None,
+    }
+
+
+class FakeYouTube:
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+        self.home: list[dict[str, Any]] = [
+            _v("a0000000001", cid(10), "Alpha"),
+            _v("a0000000002", cid(10), "Alpha"),
+            _v("a0000000003", cid(10), "Alpha"),
+            _v("b0000000001", cid(11), "Beta"),
+            _v("s0000000001", CID, "Blender"),  # already in YTarr
+            _v("c0000000001", None, "Cee", "@cee"),  # no id: looked up by handle
+        ]
+
+    async def __call__(self, op: str, **kw: Any) -> Any:
+        url = kw.get("url", "")
+        self.calls.append(f"{op} {url}")
+        if op == "channel_info":
+            handle = url.rsplit("/", 1)[1]
+            ids = {"@cee": cid(12), "@mentioned": cid(13)}
+            ch = ids.get(handle) or handle
+            return {"id": ch, "name": f"N-{ch[-2:]}", "handle": None, "avatar_url": "https://a"}
+        assert op == "feed"
+        if url in (":ytrec", ":ytsubs", ":ythis"):
+            assert kw["user_cookies"] and "SID" in kw["user_cookies"]
+        if url == ":ytrec":
+            return {"entries": self.home}
+        if url == ":ytsubs":
+            return {"entries": [_v("d0000000001", cid(14), "Delta"), _v("d2", cid(14), "Delta")]}
+        if url == ":ythis":
+            return {"entries": [_v("s0000000002", CID, "Blender")] * 3}
+        if url == "https://www.youtube.com/channel/UCme00000000000000000000/playlists":
+            return {
+                "entries": [
+                    {"kind": "playlist", "id": "PLx", "title": "Faves", "url": "https://pl/x"}
+                ]
+            }
+        if url == "https://pl/x":
+            own = _v("m0000000001", "UCme00000000000000000000", "Me")
+            return {"entries": [_v("e0000000001", cid(15), "Echo"), own]}
+        raise YtdlpError("This channel does not have a playlists tab")
+
+
+@pytest.fixture
+def youtube(monkeypatch: pytest.MonkeyPatch) -> FakeYouTube:
+    fake = FakeYouTube()
+    monkeypatch.setattr("ytarr.services.recommend.run_op", fake)
+    return fake
+
+
+def _seed(net: Net) -> int:
+    """Owner with cookies and a handle, Blender subscribed, one watched video in Plex."""
+    configure(token="servertoken")
+    now = utcnow()
+    with session_scope() as s:
+        s.add(
+            Channel(
+                id=CID,
+                name="Blender",
+                handle="@BlenderOfficial",
+                folder_name="Blender",
+                initial_sync_done=True,
+            )
+        )
+        for i, desc in enumerate(["Thanks @mentioned!", "With @mentioned and @BlenderOfficial"]):
+            s.add(
+                Video(
+                    id=f"v000000000{i}",
+                    channel_id=CID,
+                    title=f"V{i}",
+                    description=desc,
+                    status=VideoStatus.DOWNLOADED,
+                    published_at=now - timedelta(days=i + 1),
+                    plex_rating_key=str(50 + i),
+                )
+            )
+        u = User(
+            username="owner",
+            role=Role.ADMIN,
+            plex_id=100,
+            plex_owner=True,
+            yt_channel_id="UCme00000000000000000000",
+            yt_handle="@me",
+            yt_cookies_enc=crypto.encrypt(COOKIES),
+        )
+        s.add(u)
+        s.flush()
+        uid = u.id or 0
+    net.pms.history = [{"accountID": 1, "ratingKey": "51", "viewedAt": int(time.time()) - 60}]
+    return uid
+
+
+def run(coro: Any) -> Any:
+    return asyncio.run(coro)
+
+
+def test_recommendations_from_every_source(db: Env, net: Net, youtube: FakeYouTube) -> None:
+    uid = _seed(net)
+    summary = run(recommend.refresh_one(uid))
+    assert summary.startswith("6 channels")
+    # Six look-ups (ids for @cee/@mentioned, avatars for the rest); none for Blender, subscribed.
+    assert sum(c.startswith("channel_info") for c in youtube.calls) == 6
+    assert not any(CID in c for c in youtube.calls if c.startswith("channel_info"))
+
+    with session_scope() as s:
+        recs = s.exec(
+            select(Recommendation)
+            .where(Recommendation.user_id == uid)
+            .order_by(Recommendation.score.desc())  # type: ignore[attr-defined]
+        ).all()
+        by = {r.channel_id: r for r in recs}
+        u = s.get(User, uid)
+        assert u and u.yt_feed_ok_at and u.yt_feed_error is None
+        assert u.plex_watch["watched"] == ["v0000000001"]
+        assert list(u.plex_watch["channels"]) == [CID]
+    assert CID not in by  # already subscribed
+    assert "UCme00000000000000000000" not in by  # their own channel
+    assert by[cid(14)].reasons == ["You subscribe on YouTube"]
+    assert "In your YouTube Home feed (3 videos)" in by[cid(10)].reasons
+    assert len(by[cid(10)].videos) == 3
+    assert by[cid(10)].score > by[cid(11)].score
+    assert by[cid(12)].name == "N-12" and by[cid(12)].thumb_url == "https://a"  # via @cee
+    assert by[cid(13)].reasons == ["Mentioned by Blender"]
+    assert by[cid(15)].reasons == ["In your playlist “Faves”"]
+    # Blender (watched in Plex and on YouTube) was mined; its missing playlists tab is fine.
+    assert "feed https://www.youtube.com/channel/" + CID + "/playlists" in youtube.calls
+
+    # Up next: the unwatched download from the channel they watch.
+    with session_scope() as s:
+        u = s.get(User, uid)
+        assert u
+        assert [v["id"] for v in recommend.up_next(s, u)] == ["v0000000000"]
+
+    # Dismissed and requested channels stay out after the next refresh.
+    with session_scope() as s:
+        by_b = s.exec(select(Recommendation).where(Recommendation.channel_id == cid(11))).one()
+        by_b.dismissed = True
+        s.add(by_b)
+        s.add(ChannelRequest(user_id=uid, channel_id=cid(10), name="Alpha"))
+    run(recommend.refresh_one(uid))
+    with session_scope() as s:
+        live = {
+            r.channel_id
+            for r in s.exec(select(Recommendation).where(Recommendation.user_id == uid))
+            if not r.dismissed
+        }
+    assert cid(11) not in live and cid(10) not in live and cid(14) in live
+
+    # Cached channel details: the second refresh looked nothing up again.
+    assert sum(c.startswith("channel_info") for c in youtube.calls) == 6
+
+
+def test_expired_cookies_are_reported(db: Env, net: Net, youtube: FakeYouTube) -> None:
+    uid = _seed(net)
+    youtube.home = []
+    summary = run(recommend.refresh_one(uid))
+    assert "YouTube cookies expired" in summary
+    with session_scope() as s:
+        u = s.get(User, uid)
+        assert u and u.yt_feed_error and "signed in" in u.yt_feed_error
+
+
+def test_recommendations_api(
+    people: tuple[TestClient, TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, friend = people
+    calls: list[int] = []
+
+    async def fake_refresh(uid: int) -> str:
+        calls.append(uid)
+        with session_scope() as s:
+            u = s.get(User, uid)
+            assert u
+            u.recs_refreshed_at = utcnow()
+            s.add(u)
+            s.add(Recommendation(user_id=uid, channel_id=cid(10), name="Alpha", score=3))
+        return "ok"
+
+    monkeypatch.setattr(recommend, "refresh_one", fake_refresh)
+    body = friend.get("/api/recommendations").json()
+    assert body["channels"] == [] and body["refreshed_at"] is None
+    assert friend.post("/api/recommendations/refresh").status_code == 202
+    body = friend.get("/api/recommendations").json()
+    assert [c["name"] for c in body["channels"]] == ["Alpha"] and calls
+    assert friend.post("/api/recommendations/refresh").status_code == 429  # cooldown
+    rec_id = body["channels"][0]["id"]
+    assert friend.post(f"/api/recommendations/{rec_id}/dismiss").status_code == 200
+    assert friend.get("/api/recommendations").json()["channels"] == []
+    admin_rec = people[0].post(f"/api/recommendations/{rec_id}/dismiss")
+    assert admin_rec.status_code == 404  # someone else's

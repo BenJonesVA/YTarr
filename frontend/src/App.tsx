@@ -1,47 +1,65 @@
 import { Center, Loader } from "@mantine/core";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { Navigate, RouterProvider, createBrowserRouter } from "react-router";
 import { api } from "./api";
+import { MeProvider, type AuthState } from "./auth";
 import { Layout } from "./components/Layout";
 import { ActivityPage } from "./pages/ActivityPage";
 import { ChannelPage } from "./pages/ChannelPage";
 import { ChannelsPage } from "./pages/ChannelsPage";
 import { CleanupPage } from "./pages/CleanupPage";
 import { LoginPage } from "./pages/LoginPage";
+import { ForYouPage } from "./pages/ForYouPage";
 import { PlexPage } from "./pages/PlexPage";
+import { ProfilePage } from "./pages/ProfilePage";
 import { QueuePage } from "./pages/QueuePage";
+import { RequestsPage } from "./pages/RequestsPage";
 import { RuleEditorPage } from "./pages/RuleEditorPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { SystemPage } from "./pages/SystemPage";
+import { UsersPage } from "./pages/UsersPage";
 
-interface AuthState {
-  setup_required: boolean;
-  user: string | null;
-}
+const shared = [
+  { path: "for-you", element: <ForYouPage /> },
+  { path: "channels", element: <ChannelsPage /> },
+  { path: "channels/:id", element: <ChannelPage /> },
+  { path: "requests", element: <RequestsPage /> },
+  { path: "profile", element: <ProfilePage /> },
+];
 
-const router = createBrowserRouter([
-  {
-    path: "/",
-    element: <Layout />,
-    children: [
-      { index: true, element: <ChannelsPage /> },
-      { path: "channels/:id", element: <ChannelPage /> },
-      { path: "queue", element: <QueuePage /> },
-      { path: "cleanup", element: <CleanupPage /> },
-      { path: "cleanup/rules/:id", element: <RuleEditorPage /> },
-      { path: "activity", element: <ActivityPage /> },
-      { path: "system", element: <SystemPage /> },
-      { path: "settings", element: <SettingsPage /> },
-      { path: "plex", element: <PlexPage /> },
-      { path: "*", element: <Navigate to="/" replace /> },
-    ],
-  },
-]);
+const adminRoutes = [
+  { index: true, element: <ChannelsPage /> },
+  ...shared,
+  { path: "queue", element: <QueuePage /> },
+  { path: "cleanup", element: <CleanupPage /> },
+  { path: "cleanup/rules/:id", element: <RuleEditorPage /> },
+  { path: "activity", element: <ActivityPage /> },
+  { path: "system", element: <SystemPage /> },
+  { path: "settings", element: <SettingsPage /> },
+  { path: "plex", element: <PlexPage /> },
+  { path: "users", element: <UsersPage /> },
+  { path: "*", element: <Navigate to="/" replace /> },
+];
+
+// Regular users start on their recommendations; admin pages don't exist for them.
+const userRoutes = [
+  { index: true, element: <Navigate to="/for-you" replace /> },
+  ...shared,
+  { path: "*", element: <Navigate to="/for-you" replace /> },
+];
+
+const makeRouter = (admin: boolean) =>
+  createBrowserRouter([
+    { path: "/", element: <Layout />, children: admin ? adminRoutes : userRoutes },
+  ]);
 
 export function App() {
   const qc = useQueryClient();
   const auth = useQuery({ queryKey: ["auth"], queryFn: () => api<AuthState>("/api/auth/state") });
+  const user = auth.data?.user ?? null;
+  const admin = user?.role === "admin";
+  const router = useMemo(() => (user ? makeRouter(admin) : null), [user?.id, admin]);
 
   useEffect(() => {
     const onUnauthorized = () => qc.invalidateQueries({ queryKey: ["auth"] });
@@ -56,8 +74,17 @@ export function App() {
       </Center>
     );
   }
-  if (!auth.data?.user) {
-    return <LoginPage setup={auth.data?.setup_required ?? false} />;
+  if (!user || !router) {
+    return (
+      <LoginPage
+        setup={auth.data?.setup_required ?? false}
+        plexLogin={auth.data?.plex_login ?? false}
+      />
+    );
   }
-  return <RouterProvider router={router} />;
+  return (
+    <MeProvider value={user}>
+      <RouterProvider router={router} />
+    </MeProvider>
+  );
 }

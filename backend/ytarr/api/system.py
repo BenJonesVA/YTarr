@@ -10,11 +10,11 @@ from pydantic import ValidationError
 from sqlmodel import Session
 
 from ytarr import __version__, scheduler
-from ytarr.auth import require_user
+from ytarr.auth import require_admin
 from ytarr.config import get_env
 from ytarr.db.session import get_session
 from ytarr.plex import sync as plex_sync
-from ytarr.services import activity, cleanup, jobs, library, poller, ytdlp_manager
+from ytarr.services import activity, cleanup, jobs, library, poller, recommend, ytdlp_manager
 from ytarr.services import health as health_svc
 from ytarr.services import settings as settings_svc
 from ytarr.services.queue import queue
@@ -22,7 +22,7 @@ from ytarr.services.ytdlp import clear_throttle, paused_until
 from ytarr.tasks import spawn
 
 router = APIRouter(prefix="/api", tags=["system"])
-auth = [Depends(require_user)]
+auth = [Depends(require_admin)]
 MAX_COOKIES_BYTES = 1024 * 1024
 
 
@@ -152,6 +152,7 @@ _RUNNERS = {
     "ytdlp_update": ytdlp_manager.scheduled_check,
     "cleanup": cleanup.scheduled_run,
     "plex_sync": plex_sync.scheduled_sync,
+    "recommendations": recommend.scheduled_refresh,
 }
 
 

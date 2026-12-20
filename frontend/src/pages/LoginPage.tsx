@@ -1,15 +1,28 @@
-import { Alert, Button, Center, Paper, PasswordInput, Stack, Text, TextInput, Title } from "@mantine/core";
+import {
+  Alert,
+  Button,
+  Center,
+  Divider,
+  Paper,
+  PasswordInput,
+  Stack,
+  Text,
+  TextInput,
+  Title,
+} from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { post } from "../api";
+import { usePlexPin } from "../components/usePlexPin";
 
-export function LoginPage({ setup }: { setup: boolean }) {
+export function LoginPage({ setup, plexLogin }: { setup: boolean; plexLogin: boolean }) {
   const qc = useQueryClient();
   const [username, setUsername] = useState(setup ? "admin" : "");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const plex = usePlexPin("/api/auth/plex/pin", () => qc.invalidateQueries({ queryKey: ["auth"] }));
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -42,6 +55,17 @@ export function LoginPage({ setup }: { setup: boolean }) {
             )}
           </div>
           {error && <Alert color="red">{error}</Alert>}
+          {plexLogin && !setup && (
+            <>
+              <Button color="yellow" c="dark" loading={plex.waiting} onClick={plex.start}>
+                Sign in with Plex
+              </Button>
+              <Text size="xs" c="dimmed" ta="center" mt={-8}>
+                For anyone this Plex server is shared with
+              </Text>
+              <Divider label="or the admin password" labelPosition="center" />
+            </>
+          )}
           <TextInput
             label="Username"
             value={username}
@@ -67,7 +91,7 @@ export function LoginPage({ setup }: { setup: boolean }) {
               autoComplete="new-password"
             />
           )}
-          <Button type="submit" loading={busy}>
+          <Button type="submit" loading={busy} variant={plexLogin && !setup ? "default" : "filled"}>
             {setup ? "Create account" : "Sign in"}
           </Button>
         </Stack>

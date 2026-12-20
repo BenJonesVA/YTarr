@@ -128,7 +128,59 @@ def op_list_tab(req: dict[str, Any]) -> dict[str, Any]:
     return {"entries": entries, "missing_tab": False}
 
 
-OPS = {"version": op_version, "channel_info": op_channel_info, "list_tab": op_list_tab}
+def _best_thumb(e: dict[str, Any]) -> str | None:
+    thumbs = [t for t in e.get("thumbnails") or [] if t.get("url")]
+    if not thumbs:
+        return e.get("thumbnail")
+    return max(thumbs, key=lambda t: (t.get("width") or 0) * (t.get("height") or 0))["url"]
+
+
+def op_feed(req: dict[str, Any]) -> dict[str, Any]:
+    """Flat-list any feed or tab (:ytrec, :ytsubs, :ythis, /@x/channels, a playlist...).
+
+    Entries are videos, channels or playlists; callers sort them out by ``kind``.
+    """
+    import yt_dlp
+
+    opts = base_opts(req) | {"extract_flat": "in_playlist", "ignoreerrors": False}
+    opts["playlistend"] = int(req.get("limit") or 50)
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        info = ydl.extract_info(req["url"], download=False)
+    entries = []
+    for e in info.get("entries") or []:
+        if not e or not e.get("id"):
+            continue
+        ie = e.get("ie_key") or ""
+        eid: str = e["id"]
+        if ie == "Youtube" or (len(eid) == 11 and not eid.startswith(("UC", "PL"))):
+            kind = "video"
+        elif eid.startswith("UC") and len(eid) == 24:
+            kind = "channel"
+        else:
+            kind = "playlist"
+        handle = e.get("uploader_id")
+        entries.append(
+            {
+                "kind": kind,
+                "id": eid,
+                "title": e.get("title") or "",
+                "channel_id": eid if kind == "channel" else e.get("channel_id"),
+                "channel": e.get("channel") or e.get("uploader"),
+                "handle": handle if handle and str(handle).startswith("@") else None,
+                "duration": e.get("duration"),
+                "thumb": _best_thumb(e),
+                "url": e.get("url"),
+            }
+        )
+    return {"title": info.get("title") or "", "entries": entries}
+
+
+OPS = {
+    "version": op_version,
+    "channel_info": op_channel_info,
+    "list_tab": op_list_tab,
+    "feed": op_feed,
+}
 
 
 def main() -> int:
