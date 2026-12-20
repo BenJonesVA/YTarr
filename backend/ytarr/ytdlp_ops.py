@@ -90,6 +90,24 @@ def op_channel_info(req: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def op_video_info(req: dict[str, Any]) -> dict[str, Any]:
+    """One video's details, without resolving its formats."""
+    import yt_dlp
+
+    with yt_dlp.YoutubeDL(base_opts(req)) as ydl:
+        info = ydl.extract_info(req["url"], download=False, process=False)
+    return {
+        "id": info.get("id"),
+        "title": info.get("title") or "",
+        "description": info.get("description") or "",
+        "channel_id": info.get("channel_id"),
+        "timestamp": info.get("timestamp") or info.get("release_timestamp"),
+        "upload_date": info.get("upload_date"),
+        "duration": info.get("duration"),
+        "live_status": info.get("live_status"),
+    }
+
+
 _NO_TAB = ("does not have a", "This channel has no", "The playlist does not exist")
 
 
@@ -178,6 +196,7 @@ def op_feed(req: dict[str, Any]) -> dict[str, Any]:
 OPS = {
     "version": op_version,
     "channel_info": op_channel_info,
+    "video_info": op_video_info,
     "list_tab": op_list_tab,
     "feed": op_feed,
 }

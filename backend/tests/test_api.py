@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -242,3 +243,115 @@ def test_remove_channel_with_videos(client: TestClient, env: Env) -> None:
     assert r.status_code == 200 and r.json()["freed_bytes"] == 5
     assert client.get("/api/channels").json() == []
     assert not (env.media_dir / rel).exists()
+
+
+def test_add_single_video(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    from ytarr.services import poller
+    from ytarr.services.queue import queue
+
+    async def video_info(op: str, **kw: Any) -> Any:
+        assert op == "video_info"
+        vid = kw["url"].rsplit("=", 1)[1]
+        return {
+            "id": vid,
+            "title": f"Video {vid}",
+            "channel_id": CID,
+            "timestamp": 1_700_000_000,
+            "duration": 61,
+            "live_status": "is_upcoming" if vid == "upcoming123" else "not_live",
+        }
+
+    monkeypatch.setattr("ytarr.services.single.run_op", video_info)
+    monkeypatch.setattr(queue, "wake", lambda: None)
+    _login(client)
+
+    r = client.post("/api/videos", json={"url": "https://youtu.be/aaaaaaaaaaa"})
+    assert r.status_code == 201, r.text
+    assert r.json() == {
+        "id": "aaaaaaaaaaa",
+        "title": "Video aaaaaaaaaaa",
+        "channel_id": CID,
+        "channel_name": "Blender",
+        "new_channel": True,
+        "followed": False,
+    }
+    with session_scope() as s:
+        v = s.get(Video, "aaaaaaaaaaa")
+        assert v is not None and v.status == VideoStatus.QUEUED and v.priority == 10
+        assert v.duration == 61 and v.published_at is not None
+        ch = s.get(Channel, CID)
+        assert ch is not None and not ch.followed and not ch.initial_sync_done
+    assert CID not in {c.id for c in poller._active_channels(synced_only=False)}
+    assert client.post(f"/api/channels/{CID}/sync").status_code == 409
+
+    # Again: already at the front. A Shorts link to another video reuses the channel.
+    r = client.post("/api/videos", json={"url": "https://youtu.be/aaaaaaaaaaa"})
+    assert r.status_code == 409 and "front of the queue" in r.json()["detail"]
+    r = client.post("/api/videos", json={"url": "https://www.youtube.com/shorts/bbbbbbbbbbb"})
+    assert r.status_code == 201 and r.json()["new_channel"] is False
+    with session_scope() as s:
+        v = s.get(Video, "bbbbbbbbbbb")
+        assert v is not None and v.kind == VideoKind.SHORT
+
+    r = client.post("/api/videos", json={"url": "https://www.youtube.com/@BlenderOfficial"})
+    assert r.status_code == 409 and "channel link" in r.json()["detail"]
+    assert client.post("/api/videos", json={"url": "https://example.com/x"}).status_code == 409
+    r = client.post("/api/videos", json={"url": "https://youtu.be/upcoming123"})
+    assert r.status_code == 409 and "isn't out yet" in r.json()["detail"]
+
+    # A downloaded video is refused; a skipped one is queued at the front.
+    with session_scope() as s:
+        v = s.get(Video, "aaaaaaaaaaa")
+        assert v is not None
+        v.status = VideoStatus.DOWNLOADED
+        s.add(Video(id="ccccccccccc", channel_id=CID, title="Old", status=VideoStatus.SKIPPED))
+    r = client.post("/api/videos", json={"url": "https://youtu.be/aaaaaaaaaaa"})
+    assert r.status_code == 409 and "already have" in r.json()["detail"]
+    assert client.post("/api/videos", json={"url": "youtu.be/ccccccccccc"}).status_code == 201
+    with session_scope() as s:
+        v = s.get(Video, "ccccccccccc")
+        assert v is not None and v.status == VideoStatus.QUEUED and v.priority == 10
+
+    # Following turns it into a normal subscription.
+    r = client.patch(f"/api/channels/{CID}", json={"followed": True})
+    assert r.status_code == 200 and r.json()["followed"] is True
+    assert CID in {c.id for c in poller._active_channels(synced_only=False)}
+
+
+def test_unfollowed_listing_queues_nothing(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+
+    from ytarr.services import channels as channel_svc
+
+    async def fake(op: str, **kw: Any) -> Any:
+        assert op == "list_tab"
+        if kw["tab"] != "videos":
+            return {"entries": [], "missing_tab": False}
+        return {
+            "entries": [
+                {"id": "nnnnnnnnnnn", "title": "Newer", "timestamp": 1_900_000_000},
+                {"id": "ooooooooooo", "title": "Older", "timestamp": 1_000_000_000},
+            ],
+            "missing_tab": False,
+        }
+
+    monkeypatch.setattr("ytarr.services.channels.run_op", fake)
+    with session_scope() as s:
+        s.add(Channel(id=CID, name="B", folder_name="B", followed=False))
+        s.add(
+            Video(
+                id="kkkkkkkkkkk",
+                channel_id=CID,
+                status=VideoStatus.DOWNLOADED,
+                published_at=datetime.fromtimestamp(1_500_000_000, UTC),
+            )
+        )
+    assert asyncio.run(channel_svc.sync_channel(CID, catalog=True)) == 0
+    with session_scope() as s:
+        for vid in ("nnnnnnnnnnn", "ooooooooooo"):
+            v = s.get(Video, vid)
+            assert v is not None and v.status == VideoStatus.SKIPPED
+        ch = s.get(Channel, CID)
+        assert ch is not None and not ch.initial_sync_done and ch.listed_all_at is not None

@@ -30,6 +30,7 @@ export interface Channel {
   backfill_mode: BackfillMode;
   backfill_value: string | null;
   paused: boolean;
+  followed: boolean;
   terminated: boolean;
   initial_sync_done: boolean;
   added_at: string;

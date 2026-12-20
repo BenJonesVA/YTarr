@@ -23,6 +23,7 @@ import {
   IconPlus,
   IconSearch,
   IconUpload,
+  IconVideoPlus,
   IconX,
 } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
@@ -40,6 +41,7 @@ import {
   type QueueState,
 } from "../api";
 import { AddChannelModal } from "../components/AddChannelModal";
+import { AddVideoModal } from "../components/AddVideoModal";
 import { ImportModal } from "../components/ImportModal";
 import { useLiveProgress } from "../components/Layout";
 import {
@@ -533,6 +535,7 @@ export function OverviewPage() {
   const navigate = useNavigate();
   const [q, setQ] = useState("");
   const [adding, add] = useDisclosure();
+  const [addingVideo, addVideo] = useDisclosure();
   const overview = useQuery({
     queryKey: ["overview"],
     queryFn: () => api<Overview>("/api/overview"),
@@ -582,12 +585,21 @@ export function OverviewPage() {
               size="md"
             />
           </Box>
+          <Button
+            size="md"
+            variant="default"
+            leftSection={<IconVideoPlus size={16} />}
+            onClick={addVideo.open}
+          >
+            Add video
+          </Button>
           <Button size="md" leftSection={<IconPlus size={16} stroke={2.4} />} onClick={add.open}>
             Add channel
           </Button>
         </Group>
       </Group>
       <AddChannelModal opened={adding} onClose={add.close} />
+      <AddVideoModal opened={addingVideo} onClose={addVideo.close} />
 
       {o && <StatusStrip o={o} />}
 

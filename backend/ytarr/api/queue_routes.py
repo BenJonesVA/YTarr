@@ -17,9 +17,9 @@ from ytarr.auth import require_perm, require_user
 from ytarr.db.models import ActivityEvent, Channel, User, Video, VideoStatus
 from ytarr.db.session import get_session
 from ytarr.permissions import Perm
-from ytarr.services import activity, cleanup, hub, videos
+from ytarr.services import activity, cleanup, hub, single, videos
 from ytarr.services.queue import queue
-from ytarr.services.ytdlp import paused_until
+from ytarr.services.ytdlp import Throttled, YtdlpError, paused_until
 
 router = APIRouter(prefix="/api", tags=["queue"], dependencies=[Depends(require_user)])
 queue_perm = [Depends(require_perm(Perm.QUEUE))]
@@ -104,6 +104,31 @@ def _video(s: Session, video_id: str) -> Video:
 class Bulk(BaseModel):
     ids: list[str] = Field(min_length=1, max_length=1000)
     action: videos.Action
+
+
+class AddVideo(BaseModel):
+    url: str = Field(min_length=1, max_length=500)
+
+
+@router.post("/videos", status_code=201, dependencies=[Depends(require_perm(Perm.VIDEOS))])
+async def add_video(body: AddVideo) -> dict[str, Any]:
+    """Download one video by its link. Its channel is added, unfollowed, if YTarr lacks it."""
+    try:
+        added = await single.add_video(body.url)
+    except single.CannotAdd as e:
+        raise HTTPException(409, str(e)) from e
+    except Throttled as e:
+        raise HTTPException(503, str(e)) from e
+    except YtdlpError as e:
+        raise HTTPException(502, f"Couldn't look up that video: {e.classified.summary}") from e
+    return {
+        "id": added.video_id,
+        "title": added.title,
+        "channel_id": added.channel_id,
+        "channel_name": added.channel_name,
+        "new_channel": added.new_channel,
+        "followed": added.followed,
+    }
 
 
 @router.post("/videos/bulk", dependencies=acting)

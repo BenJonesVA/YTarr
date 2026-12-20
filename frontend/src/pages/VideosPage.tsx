@@ -12,12 +12,14 @@ import {
   Title,
   UnstyledButton,
 } from "@mantine/core";
-import { useDebouncedValue } from "@mantine/hooks";
-import { IconSearch } from "@tabler/icons-react";
+import { useDebouncedValue, useDisclosure } from "@mantine/hooks";
+import { IconSearch, IconVideoPlus } from "@tabler/icons-react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { api, type Channel, type FeedFilter, type FeedPage, type SearchResult } from "../api";
+import { useCan } from "../auth";
+import { AddVideoModal } from "../components/AddVideoModal";
 import { VideoCard, VideoGrid, VideoGridSkeleton, timeLeft } from "../components/VideoCard";
 import { surfaces } from "../theme";
 
@@ -98,6 +100,8 @@ export function VideosPage() {
   const filter = (params.get("filter") as FeedFilter) || "all";
   const channel = params.get("channel") ?? "";
   const urlQ = params.get("q") ?? "";
+  const canAdd = useCan("videos");
+  const [addingVideo, adding] = useDisclosure();
   const [q, setQ] = useState(urlQ);
   const [debounced] = useDebouncedValue(q.trim(), 300);
 
@@ -171,8 +175,19 @@ export function VideosPage() {
               .filter((c) => c.counts.downloaded)
               .map((c) => ({ value: c.id, label: c.name }))}
           />
+          {canAdd && (
+            <Button
+              size="md"
+              variant="default"
+              leftSection={<IconVideoPlus size={16} />}
+              onClick={adding.open}
+            >
+              Add video
+            </Button>
+          )}
         </Group>
       </Group>
+      <AddVideoModal opened={addingVideo} onClose={adding.close} />
 
       <SegmentedControl
         value={filter}

@@ -179,7 +179,10 @@ async def sync_channel(
             if ch is None:
                 return 0
             initial = not ch.initial_sync_done
-        if catalog and not initial:
+            followed = ch.followed
+        if not followed:  # only listed, for picking videos by hand
+            limit = None if catalog else 50
+        elif catalog and not initial:
             limit = None
         elif initial or rescan:
             limit = _initial_limit(ch)
@@ -200,7 +203,10 @@ async def sync_channel(
                 raise
             entries += [(tab, e) for e in res["entries"] if is_video_id(e.get("id", ""))]
         with session_scope() as s:
-            if catalog and not initial:
+            if not followed:
+                ingest(s, channel_id, entries, initial=False, defer_backfill=True)
+                queued = 0
+            elif catalog and not initial:
                 queued = _ingest_catalog(s, channel_id, entries)
             elif rescan and not initial:
                 ingest(s, channel_id, entries, initial=False, defer_backfill=True)
@@ -210,7 +216,8 @@ async def sync_channel(
                 queued = ingest(s, channel_id, entries, initial=initial)
             ch = s.get(Channel, channel_id)
             assert ch is not None
-            ch.initial_sync_done = True
+            # An unfollowed channel's first real sync waits until someone follows it.
+            ch.initial_sync_done = ch.initial_sync_done or followed
             ch.last_sync_at = utcnow()
             if limit is None:
                 ch.listed_all_at = ch.last_sync_at

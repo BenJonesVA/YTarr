@@ -46,6 +46,9 @@ each video is an episode.
   downloaded, and an in-app player with theater mode that resumes where you left off in Plex
 - Each channel's page lists the videos on YouTube that you haven't downloaded, with a
   **Download** button for each (and **Find older videos** for the whole back catalogue)
+- **Add video** for one-offs: paste a link and YTarr downloads just that video. If you don't have
+  its channel, the channel is added without following it, so nothing else downloads until you
+  choose **Follow** on its page.
 - Cleanup rules, Maintainerr-style: build conditions in the UI (age, days since download,
   duration, size, title, Short/livestream, channel, position in channel, channel size, free disk
   space) with nested all/any groups, and preview what a rule picks before saving it. Matched

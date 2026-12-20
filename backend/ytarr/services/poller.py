@@ -26,7 +26,9 @@ META_REFRESH = timedelta(days=7)
 
 def _active_channels(synced_only: bool = True) -> list[Channel]:
     with session_scope() as s:
-        rows = s.exec(select(Channel).where(Channel.paused == False)).all()  # noqa: E712
+        rows = s.exec(
+            select(Channel).where(Channel.paused == False, Channel.followed == True)  # noqa: E712
+        ).all()
     return [c for c in rows if not c.terminated and (c.initial_sync_done or not synced_only)]
 
 
