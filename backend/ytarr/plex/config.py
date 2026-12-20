@@ -29,8 +29,10 @@ class PlexSettings(BaseModel):
     leaving_collection: bool = True
     collection_name: str = Field("Leaving Soon", min_length=1, max_length=100)
 
-    # Sign-in: people the Plex server is shared with may sign in to YTarr (as regular users).
+    # Sign-in: people the Plex server is shared with may sign in to YTarr (as regular users),
+    # and, with invite_only, only once an admin has invited them.
     allow_shared_users: bool = True
+    invite_only: bool = True
     machine_id: str = ""  # the server's id, remembered for sign-in when Plex is briefly down
 
     # Plex calls the metadata provider without logging in; this secret in its URL stands in.

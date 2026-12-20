@@ -69,7 +69,19 @@ class Net:
         if acct is None:
             return httpx.Response(401)
         if p == "/api/v2/user":
-            return httpx.Response(200, json={k: acct[k] for k in ("id", "username", "thumb")})
+            body = {k: acct[k] for k in ("id", "username", "thumb")}
+            return httpx.Response(200, json=body | {"email": f"{acct['username']}@mail.test"})
+        if req.url.path == "/api/users":
+            assert token == OWNER, "the user list is read with the owner's (server) token"
+            xml = (
+                '<MediaContainer><User id="200" username="friend" email="friend@mail.test"'
+                ' thumb=""><Server machineIdentifier="m1" pending="0"/></User>'
+                '<User id="201" username="friend2" email="" thumb="">'
+                '<Server machineIdentifier="m1" pending="1"/></User>'
+                '<User id="202" username="elsewhere" email="">'
+                '<Server machineIdentifier="other"/></User></MediaContainer>'
+            )
+            return httpx.Response(200, text=xml, headers={"Content-Type": "application/xml"})
         if p == "/api/v2/resources":
             mine = {"clientIdentifier": "other", "provides": "server", "owned": True}
             if acct["owned"] is None:
@@ -101,7 +113,7 @@ def plex_login(c: TestClient, net: Net, token: str) -> httpx.Response:
 @pytest.fixture
 def people(client: TestClient, net: Net) -> tuple[TestClient, TestClient]:  # noqa: F811
     """(admin, regular user) browsers, both signed in with Plex."""
-    configure(token="servertoken")
+    configure(token="servertoken", invite_only=False)
     assert plex_login(client, net, OWNER).status_code == 200
     friend = browser(client)
     assert plex_login(friend, net, FRIEND).status_code == 200
@@ -113,7 +125,7 @@ def people(client: TestClient, net: Net) -> tuple[TestClient, TestClient]:  # no
 
 def test_plex_sign_in_roles(client: TestClient, net: Net) -> None:  # noqa: F811
     assert client.post("/api/auth/plex/pin").status_code == 409  # Plex not connected yet
-    configure(token="servertoken")
+    configure(token="servertoken", invite_only=False)
     assert client.get("/api/auth/state").json()["plex_login"] is True
 
     # A shared user can't be first: the owner sets YTarr up.
@@ -151,12 +163,62 @@ def test_plex_sign_in_roles(client: TestClient, net: Net) -> None:  # noqa: F811
     assert plex_login(browser(client), net, OWNER).status_code == 200
 
 
+def test_invite_only(client: TestClient, net: Net) -> None:  # noqa: F811
+    configure(token=OWNER)  # invite-only is the default
+    assert plex_login(client, net, OWNER).status_code == 200  # the owner needs no invite
+
+    r = plex_login(browser(client), net, FRIEND)
+    assert r.status_code == 403
+    assert "invite-only" in r.json()["detail"]
+
+    # Pick from the owner's Plex friends.
+    friends = client.get("/api/users/plex-friends").json()
+    assert [(f["username"], f["status"]) for f in friends] == [
+        ("friend", None),
+        ("friend2", None),
+    ]
+    # Invite by email; the invite takes their Plex name when they accept.
+    r = client.post("/api/users/invite", json={"plex": "Friend@Mail.test", "auto_approve": True})
+    assert r.status_code == 201, r.text
+    assert r.json()["invited"] is True
+    assert client.post("/api/users/invite", json={"plex": "friend@mail.test"}).status_code == 409
+    statuses = {f["username"]: f["status"] for f in client.get("/api/users/plex-friends").json()}
+    assert statuses == {"friend": "invited", "friend2": None}
+
+    friend = browser(client)
+    r = plex_login(friend, net, FRIEND)
+    assert r.status_code == 200, r.text
+    assert r.json()["user"]["name"] == "friend"
+    with session_scope() as s:
+        u = s.exec(select(User).where(User.plex_id == 200)).one()
+        assert u.auto_approve and u.invited_by == "owner"
+    rows = {u["name"]: u for u in client.get("/api/users").json()}
+    assert rows["friend"]["invited"] is False  # joined
+    assert plex_login(browser(client), net, FRIEND).status_code == 200  # and stays in
+
+    # Invite from the friends list (by Plex id); a removed invite no longer works.
+    r = client.post("/api/users/invite", json={"plex": "friend2", "plex_id": 201})
+    assert r.status_code == 201
+    client.delete(f"/api/users/{r.json()['id']}")
+    assert plex_login(browser(client), net, "tok-friend2").status_code == 403
+    client.post("/api/users/invite", json={"plex": "friend2", "plex_id": 201})
+    assert plex_login(browser(client), net, "tok-friend2").status_code == 200
+
+    # Turned off: anyone the server is shared with may join.
+    with session_scope() as s:
+        s.delete(s.exec(select(User).where(User.plex_id == 201)).one())
+    assert client.put("/api/plex", json={"invite_only": False}).status_code == 200
+    assert plex_login(browser(client), net, "tok-friend2").status_code == 200
+    # Regular users can't invite.
+    assert friend.post("/api/users/invite", json={"plex": "x@y.z"}).status_code == 403
+
+
 def test_local_admin_still_signs_in_and_removed_users_lose_access(
     client: TestClient,  # noqa: F811
     net: Net,
 ) -> None:
     _login(client)  # local password admin
-    configure(token="servertoken")
+    configure(token="servertoken", invite_only=False)
     friend = browser(client)
     assert plex_login(friend, net, FRIEND).status_code == 200
     assert friend.get("/api/auth/me").json()["role"] == "user"
@@ -517,7 +579,7 @@ def youtube(monkeypatch: pytest.MonkeyPatch) -> FakeYouTube:
 
 def _seed(net: Net) -> int:
     """Owner with cookies and a handle, Blender subscribed, one watched video in Plex."""
-    configure(token="servertoken")
+    configure(token="servertoken", invite_only=False)
     now = utcnow()
     with session_scope() as s:
         s.add(

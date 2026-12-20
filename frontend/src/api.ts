@@ -326,6 +326,7 @@ export interface PlexSettings {
   leaving_collection: boolean;
   collection_name: string;
   allow_shared_users: boolean;
+  invite_only: boolean;
   configured: boolean;
   provider_url: string;
   library_subdir: string;
@@ -367,6 +368,18 @@ export interface UserRow {
   created_at: string;
   last_login_at: string | null;
   pending_requests: number;
+  plex_email: string | null;
+  /** Invited, hasn't signed in yet. */
+  invited: boolean;
+  invited_at: string | null;
+}
+
+export interface PlexFriend {
+  id: number;
+  username: string;
+  email: string | null;
+  thumb: string | null;
+  status: "invited" | "joined" | null;
 }
 
 export interface Profile {

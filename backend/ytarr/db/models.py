@@ -190,6 +190,9 @@ class User(SQLModel, table=True):
     plex_id: int | None = Field(default=None, unique=True)
     plex_username: str | None = None
     plex_thumb: str | None = None
+    plex_email: str | None = None  # an invite may name the Plex account by email
+    invited_at: datetime | None = Field(default=None, sa_type=UTCDateTime)
+    invited_by: str | None = None
     plex_owner: bool = False  # owns the Plex server (its history uses account id 1)
     # What they watch in Plex, from the last refresh: {"channels": {id: score}, "watched": [ids]}
     plex_watch: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))

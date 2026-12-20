@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from ytarr import auth
 from ytarr.db.models import Role, User, utcnow
@@ -121,6 +121,20 @@ async def _machine_id(s: Session, cfg: PlexSettings) -> str:
     return mid or cfg.machine_id
 
 
+def _invite_for(s: Session, acct: dict[str, Any]) -> User | None:
+    """An open invite naming this Plex account by username or email."""
+    name = acct["username"].lower()
+    email = (acct.get("email") or "").lower()
+    for u in s.exec(
+        select(User).where(col(User.plex_id).is_(None), col(User.password_hash).is_(None))
+    ).all():
+        if (u.plex_username or "").lower() == name or (
+            email and (u.plex_email or "").lower() == email
+        ):
+            return u
+    return None
+
+
 @router.get("/plex/pin/{pin_id}")
 async def plex_pin_check(
     pin_id: int, request: Request, s: Session = Depends(get_session)
@@ -144,24 +158,27 @@ async def plex_pin_check(
         raise HTTPException(403, f"{acct['username']} doesn't have access to this Plex server")
 
     user = s.exec(select(User).where(User.plex_id == acct["id"])).first()
-    if user is None:
-        if access == "owner":
-            role = Role.ADMIN  # the server's owner runs YTarr
-        elif not auth.has_users(s):
+    if user is None and access != "owner":
+        if not auth.has_users(s):
             raise HTTPException(403, "The Plex server's owner has to sign in first")
-        elif not cfg.allow_shared_users:
+        if not cfg.allow_shared_users:
             raise HTTPException(403, "Sign-in for shared Plex users is turned off in YTarr")
-        else:
-            role = Role.USER
-        user = User(
-            username=acct["username"],
-            role=role,
-            auto_approve=role == Role.ADMIN,
-            plex_id=acct["id"],
-        )
+        user = _invite_for(s, acct)
+        if user is None and cfg.invite_only:
+            raise HTTPException(
+                403, f"YTarr is invite-only. Ask its admin to invite {acct['username']}."
+            )
+    if user is None:
+        role = Role.ADMIN if access == "owner" else Role.USER  # the server's owner runs YTarr
+        user = User(username=acct["username"], role=role, auto_approve=role == Role.ADMIN)
         activity.record(s, "users", f"{acct['username']} joined with Plex ({role.value})")
-    elif user.role != Role.ADMIN and not cfg.allow_shared_users:
+    elif user.plex_id is None or user.last_login_at is None:
+        activity.record(s, "users", f"{acct['username']} accepted their invite")
+    if user.role != Role.ADMIN and access != "owner" and not cfg.allow_shared_users:
         raise HTTPException(403, "Sign-in for shared Plex users is turned off in YTarr")
+    user.plex_id = acct["id"]
+    if user.password_hash is None:
+        user.username = acct["username"]  # Plex accounts go by their Plex name
     user.plex_owner = access == "owner"
     user.plex_username = acct["username"]
     user.plex_thumb = acct["thumb"]

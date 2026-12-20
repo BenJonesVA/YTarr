@@ -589,7 +589,12 @@ async def refresh_one(user_id: int) -> str:
 
 async def scheduled_refresh() -> None:
     with session_scope() as s:
-        ids = [u for u in s.exec(select(User.id)).all() if u is not None]
+        # Not people invited who haven't signed in yet: there's nothing to go on.
+        ids = [
+            u
+            for u in s.exec(select(User.id).where(col(User.last_login_at).is_not(None))).all()
+            if u is not None
+        ]
     with jobs.track("recommendations") as run:
         done = 0
         for uid in ids:

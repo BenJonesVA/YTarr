@@ -14,16 +14,18 @@ import {
   Switch,
   Table,
   Text,
+  TextInput,
   Title,
   Tooltip,
 } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import { notifications } from "@mantine/notifications";
-import { IconTrash } from "@tabler/icons-react";
+import { IconTrash, IconUserPlus } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
+import { useState } from "react";
 import { Link } from "react-router";
-import { api, del, patch, type UserRow } from "../api";
+import { api, del, patch, post, type PlexFriend, type PlexSettings, type UserRow } from "../api";
 import { useMe } from "../auth";
 
 function UserRowView({ u, me }: { u: UserRow; me: number }) {
@@ -58,13 +60,15 @@ function UserRowView({ u, me }: { u: UserRow; me: number }) {
               )}
             </Text>
             <Text size="xs" c="dimmed">
-              {u.plex_owner
-                ? "Plex server owner"
-                : u.plex
-                  ? "Plex account"
-                  : u.local
-                    ? "Password sign-in"
-                    : ""}
+              {u.invited
+                ? `Invited${u.invited_at ? " " + dayjs(u.invited_at).fromNow() : ""}, hasn't signed in yet`
+                : u.plex_owner
+                  ? "Plex server owner"
+                  : u.plex
+                    ? "Plex account"
+                    : u.local
+                      ? "Password sign-in"
+                      : ""}
             </Text>
           </div>
         </Group>
@@ -117,23 +121,27 @@ function UserRowView({ u, me }: { u: UserRow; me: number }) {
       </Table.Td>
       <Table.Td>
         <Text size="sm" c="dimmed">
-          {u.last_login_at ? dayjs(u.last_login_at).fromNow() : "never"}
+          {u.last_login_at ? dayjs(u.last_login_at).fromNow() : u.invited ? "invited" : "never"}
         </Text>
       </Table.Td>
       <Table.Td>
         {u.id !== me && (
           <>
-            <Tooltip label="Remove">
+            <Tooltip label={u.invited ? "Cancel invite" : "Remove"}>
               <ActionIcon variant="subtle" color="red" aria-label="Remove user" onClick={open}>
                 <IconTrash size={16} />
               </ActionIcon>
             </Tooltip>
-            <Modal opened={confirm} onClose={close} title={`Remove ${u.name}?`}>
+            <Modal
+              opened={confirm}
+              onClose={close}
+              title={u.invited ? `Cancel the invite for ${u.name}?` : `Remove ${u.name}?`}
+            >
               <Stack>
                 <Text size="sm">
-                  Their requests, recommendations and saved YouTube cookies are deleted. If they can
-                  still open your Plex server, they can sign in again as a new user unless you turn
-                  off shared sign-in on the Plex page.
+                  {u.invited
+                    ? "They won't be able to sign in unless you invite them again."
+                    : "Their requests, recommendations and saved YouTube cookies are deleted. If YTarr isn't invite-only and they can still open your Plex server, they can sign in again as a new user."}
                 </Text>
                 <Group justify="flex-end">
                   <Button variant="default" onClick={close}>
@@ -156,18 +164,137 @@ function UserRowView({ u, me }: { u: UserRow; me: number }) {
   );
 }
 
+function InviteModal({ opened, onClose }: Readonly<{ opened: boolean; onClose: () => void }>) {
+  const qc = useQueryClient();
+  const [who, setWho] = useState("");
+  const [autoApprove, setAutoApprove] = useState(false);
+  const friends = useQuery({
+    queryKey: ["plex-friends"],
+    queryFn: () => api<PlexFriend[]>("/api/users/plex-friends"),
+    enabled: opened,
+  });
+  const invite = useMutation({
+    mutationFn: (body: { plex: string; plex_id?: number }) =>
+      post("/api/users/invite", { ...body, auto_approve: autoApprove }),
+    onSuccess: (_r, body) => {
+      notifications.show({ color: "teal", message: `Invited ${body.plex}` });
+      setWho("");
+      qc.invalidateQueries({ queryKey: ["users"] });
+      qc.invalidateQueries({ queryKey: ["plex-friends"] });
+    },
+    onError: (e: Error) => notifications.show({ color: "red", message: e.message }),
+  });
+  return (
+    <Modal opened={opened} onClose={onClose} title="Invite someone" size="lg">
+      <Stack>
+        <Text size="sm" c="dimmed">
+          They sign in with Plex as usual; the invite lets them in. They still need access to your
+          Plex server.
+        </Text>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (who.trim()) invite.mutate({ plex: who.trim() });
+          }}
+        >
+          <Group align="flex-end">
+            <TextInput
+              label="Plex username or email"
+              placeholder="their-plex-name or name@example.com"
+              value={who}
+              onChange={(e) => setWho(e.currentTarget.value)}
+              style={{ flex: 1 }}
+            />
+            <Button type="submit" loading={invite.isPending} disabled={!who.trim()}>
+              Invite
+            </Button>
+          </Group>
+        </form>
+        <Switch
+          label="Add their channel requests without review"
+          checked={autoApprove}
+          onChange={(e) => setAutoApprove(e.currentTarget.checked)}
+        />
+        <Title order={5}>People you share Plex with</Title>
+        {friends.isPending ? (
+          <Loader size="sm" />
+        ) : friends.error ? (
+          <Text size="sm" c="dimmed">
+            {(friends.error as Error).message}
+          </Text>
+        ) : (friends.data ?? []).length === 0 ? (
+          <Text size="sm" c="dimmed">
+            Nobody to pick from: share your Plex server with someone, or connect Plex on the Plex
+            page.
+          </Text>
+        ) : (
+          <Stack gap={6} mah={320} style={{ overflowY: "auto" }}>
+            {(friends.data ?? []).map((f) => (
+              <Group key={f.id} justify="space-between" wrap="nowrap">
+                <Group gap="sm" wrap="nowrap">
+                  <Avatar src={f.thumb} size={28} radius="xl">
+                    {f.username.slice(0, 1).toUpperCase()}
+                  </Avatar>
+                  <div>
+                    <Text size="sm">{f.username}</Text>
+                    {f.email && (
+                      <Text size="xs" c="dimmed">
+                        {f.email}
+                      </Text>
+                    )}
+                  </div>
+                </Group>
+                {f.status ? (
+                  <Badge variant="light" color={f.status === "joined" ? "teal" : "gray"}>
+                    {f.status === "joined" ? "In YTarr" : "Invited"}
+                  </Badge>
+                ) : (
+                  <Button
+                    size="xs"
+                    variant="light"
+                    loading={invite.isPending && invite.variables?.plex_id === f.id}
+                    onClick={() => invite.mutate({ plex: f.username, plex_id: f.id })}
+                  >
+                    Invite
+                  </Button>
+                )}
+              </Group>
+            ))}
+          </Stack>
+        )}
+      </Stack>
+    </Modal>
+  );
+}
+
 export function UsersPage() {
   const me = useMe();
+  const [inviting, { open: openInvite, close: closeInvite }] = useDisclosure(false);
   const users = useQuery({ queryKey: ["users"], queryFn: () => api<UserRow[]>("/api/users") });
+  const plex = useQuery({ queryKey: ["plex"], queryFn: () => api<PlexSettings>("/api/plex") });
+  const inviteOnly = plex.data ? plex.data.allow_shared_users && plex.data.invite_only : false;
   return (
     <Stack>
-      <div>
-        <Title order={2}>Users</Title>
-        <Text size="sm" c="dimmed">
-          People who signed in. Anyone your Plex server is shared with can sign in with Plex and
-          gets their own recommendations; admins can do everything.
-        </Text>
-      </div>
+      <Group justify="space-between" align="flex-start">
+        <div>
+          <Title order={2}>Users</Title>
+          <Text size="sm" c="dimmed">
+            {inviteOnly
+              ? "YTarr is invite-only: people your Plex server is shared with can sign in once you invite them."
+              : "Anyone your Plex server is shared with can sign in with Plex."}{" "}
+            Everyone gets their own recommendations; admins can do everything. Change who can sign
+            in on the{" "}
+            <Anchor component={Link} to="/plex" inherit>
+              Plex page
+            </Anchor>
+            .
+          </Text>
+        </div>
+        <Button leftSection={<IconUserPlus size={16} />} onClick={openInvite}>
+          Invite
+        </Button>
+      </Group>
+      <InviteModal opened={inviting} onClose={closeInvite} />
       {users.isPending ? (
         <Center p="xl">
           <Loader />

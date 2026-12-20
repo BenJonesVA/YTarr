@@ -300,15 +300,22 @@ export function PlexPage() {
 
       <Section title="Signing in to YTarr">
         <Text size="sm" c="dimmed">
-          Anyone with a Plex account can use Sign in with Plex on YTarr's login page. The server's
-          owner becomes an admin. People you share this Plex server with get their own
-          recommendations and can request channels for you to approve.
+          The login page offers Sign in with Plex. The server's owner becomes an admin. People you
+          share this Plex server with can join (only once invited, if you choose) and get their own
+          recommendations and channel requests.
         </Text>
         <Switch
           label="Let people this Plex server is shared with sign in"
           description="Turn off to keep YTarr to admins. People who already signed in are kept out too."
           checked={form.allow_shared_users}
           onChange={(e) => set("allow_shared_users", e.currentTarget.checked)}
+        />
+        <Switch
+          label="Only people you invite"
+          description="New people need an invite from the Users page before they can sign in. People already in YTarr keep their access."
+          checked={form.invite_only}
+          disabled={!form.allow_shared_users}
+          onChange={(e) => set("invite_only", e.currentTarget.checked)}
         />
       </Section>
 

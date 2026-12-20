@@ -176,8 +176,12 @@ The provider URL contains a secret, because Plex can't log in. **Make a new URL*
 - **Admins** do everything. The first account (password, set up on first run) is an admin, and
   so is the Plex server's owner when they sign in with Plex.
 - **Sign in with Plex** appears on the login page once YTarr is connected to Plex with a token.
-  Anyone who can open your Plex server can sign in and becomes a **user**. Turn this off on the
-  Plex page (**Let people this Plex server is shared with sign in**).
+  People who can open your Plex server can sign in as **users**.
+- **Invite-only** (on by default): new people can only join once an admin invites them. On the
+  Users page, choose **Invite** and pick from your Plex friends or enter a Plex username or
+  email. Turn it off on the Plex page (**Only people you invite**) to let anyone your server is
+  shared with join. **Let people this Plex server is shared with sign in** turns sign-in off for
+  everyone but admins.
 - **Users** see the channel library, their **For you** page and their **Requests**. A request
   waits for an admin unless the admin turns on **auto-approve** for that person (Users page).
 - Removing someone deletes their requests, recommendations and saved cookies at once.

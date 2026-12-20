@@ -9,8 +9,10 @@ from pydantic import BaseModel, Field
 from sqlmodel import Session, col, func, select
 
 from ytarr.auth import require_admin, require_user, user_dto
-from ytarr.db.models import ChannelRequest, Recommendation, RequestStatus, Role, User
+from ytarr.db.models import ChannelRequest, Recommendation, RequestStatus, Role, User, utcnow
 from ytarr.db.session import get_session
+from ytarr.plex import config as plex_config
+from ytarr.plex import tv
 from ytarr.services import activity, crypto
 from ytarr.services import channels as channel_svc
 from ytarr.services.youtube_urls import InvalidChannelInput
@@ -35,6 +37,10 @@ def _admin_dto(u: User, pending: int) -> dict[str, Any]:
         "created_at": u.created_at,
         "last_login_at": u.last_login_at,
         "pending_requests": pending,
+        "plex_email": u.plex_email,
+        # Invited, not signed in yet.
+        "invited": u.invited_at is not None and u.last_login_at is None,
+        "invited_at": u.invited_at,
     }
 
 
@@ -49,6 +55,73 @@ def list_users(s: Session = Depends(get_session)) -> list[dict[str, Any]]:
     )
     users = s.exec(select(User).order_by(col(User.role), col(User.username))).all()
     return [_admin_dto(u, pending.get(u.id or 0, 0)) for u in users]
+
+
+class Invite(BaseModel):
+    plex: str = Field(min_length=2, max_length=200, description="Plex username or email")
+    plex_id: int | None = Field(None, description="From the Plex friends list, when known")
+    role: Role = Role.USER
+    auto_approve: bool = False
+
+
+@router.post("/users/invite", status_code=201)
+def invite(
+    body: Invite, me: User = Depends(require_admin), s: Session = Depends(get_session)
+) -> dict[str, Any]:
+    """Let one Plex account sign in while YTarr is invite-only."""
+    who = body.plex.strip()
+    email = who if "@" in who else None
+    for u in s.exec(select(User)).all():
+        same = (body.plex_id is not None and u.plex_id == body.plex_id) or who.lower() in (
+            (u.plex_username or "").lower(),
+            (u.plex_email or "").lower(),
+            u.username.lower() if u.password_hash is None else "",
+        )
+        if same:
+            raise HTTPException(
+                409, f"{who} is already {'invited' if u.last_login_at is None else 'in'}"
+            )
+    u = User(
+        username=who,
+        role=body.role,
+        auto_approve=body.auto_approve,
+        plex_id=body.plex_id,
+        plex_username=None if email else who,
+        plex_email=email,
+        invited_at=utcnow(),
+        invited_by=me.username,
+    )
+    s.add(u)
+    activity.record(s, "users", f"{me.username} invited {who}")
+    s.commit()
+    return _admin_dto(u, 0)
+
+
+@router.get("/users/plex-friends", dependencies=[Depends(require_admin)])
+async def plex_friends(s: Session = Depends(get_session)) -> list[dict[str, Any]]:
+    """People the Plex server is shared with, marked with whether they're already in YTarr."""
+    cfg = plex_config.load(s)
+    if not cfg.token:
+        return []
+    try:
+        friends = await tv.shared_users(cfg, cfg.machine_id)
+    except tv.PlexTvError as e:
+        raise HTTPException(502, f"Couldn't list your Plex users: {e}") from e
+    known = {u.plex_id: u for u in s.exec(select(User)).all() if u.plex_id is not None}
+    names = {
+        (u.plex_username or u.plex_email or "").lower(): u
+        for u in s.exec(select(User).where(col(User.plex_id).is_(None))).all()
+    }
+    out = []
+    for f in friends:
+        u = (
+            known.get(f["id"])
+            or names.get(f["username"].lower())
+            or (names.get((f["email"] or "").lower()) if f["email"] else None)
+        )
+        status = None if u is None else ("invited" if u.last_login_at is None else "joined")
+        out.append(f | {"status": status})
+    return sorted(out, key=lambda f: (f["status"] is not None, f["username"].lower()))
 
 
 class UserPatch(BaseModel):
