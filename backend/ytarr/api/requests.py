@@ -130,23 +130,27 @@ async def create_request(
         avatar_url=meta.get("avatar_url"),
         note=body.note,
     )
-    if rec := s.exec(
-        select(Recommendation).where(
-            Recommendation.user_id == me.id, Recommendation.channel_id == cid
-        )
-    ).first():
-        s.delete(rec)  # it's handled now; don't keep suggesting it
+    # Subscribe before writing anything here: add_channel commits on its own session, and
+    # SQLite allows one writer, so a pending write in `s` would deadlock it until timeout.
     if s.get(Channel, cid):
         req.status, req.decided_at, req.decided_by = RequestStatus.ADDED, utcnow(), "already added"
     elif me.auto_approve or me.role == Role.ADMIN:
         try:
             await _add(cid)
+        except Throttled as e:
+            raise HTTPException(503, str(e)) from e
         except (YtdlpError, InvalidChannelInput) as e:
             raise HTTPException(502, f"Couldn't add {meta['name']}: {e}") from e
         req.status, req.decided_at, req.decided_by = RequestStatus.APPROVED, utcnow(), "auto"
         _settle(s, cid, RequestStatus.APPROVED, "auto")
     else:
         activity.record(s, "requests", f"{me.username} asked for {meta['name']}", channel_id=cid)
+    if rec := s.exec(
+        select(Recommendation).where(
+            Recommendation.user_id == me.id, Recommendation.channel_id == cid
+        )
+    ).first():
+        s.delete(rec)  # it's handled now; don't keep suggesting it
     s.add(req)
     s.commit()
     return _dto(req, me)

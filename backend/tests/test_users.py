@@ -290,10 +290,16 @@ def test_auto_approve(people: tuple[TestClient, TestClient], two_channels: None)
     admin, friend = people
     fid = friend.get("/api/auth/me").json()["id"]
     admin.patch(f"/api/users/{fid}", json={"auto_approve": True})
-    r = friend.post("/api/requests", json={"channel": "@Other"})
+    # From a recommendation (the For you page): the rec is removed and the channel added,
+    # without the request's own session holding SQLite's write lock while add_channel commits.
+    with session_scope() as s:
+        s.add(Recommendation(user_id=fid, channel_id=cid(2), name="Other", score=3))
+    r = friend.post("/api/requests", json={"channel": cid(2)})
+    assert r.status_code == 201, r.text
     assert r.json()["status"] == "approved" and r.json()["decided_by"] == "auto"
     with session_scope() as s:
         assert s.get(Channel, cid(2)) is not None
+        assert not s.exec(select(Recommendation)).all()
 
 
 # ---- YouTube profile ----
