@@ -22,8 +22,11 @@ export function ChannelStats({ id }: Readonly<{ id: string }>) {
   const { s1 } = useSeriesColors();
   const s = stats.data;
   if (!s) return null;
-  const months = s.uploads_per_month.map((m) => ({
-    month: dayjs(`${m.month}-01`).format("MMM"),
+  // Start at the first month with an upload, so a young channel's chart isn't mostly empty.
+  const first = s.uploads_per_month.findIndex((m) => m.uploads > 0);
+  const active = first < 0 ? [] : s.uploads_per_month.slice(first);
+  const months = active.map((m) => ({
+    month: dayjs(`${m.month}-01`).format(active.length > 12 ? "MMM YY" : "MMM"),
     Uploads: m.uploads,
   }));
   return (
@@ -52,25 +55,27 @@ export function ChannelStats({ id }: Readonly<{ id: string }>) {
           hint={`${bytes(s.freed_bytes)} freed by rules`}
         />
       </SimpleGrid>
-      <ChartCard
-        title="Uploads per month"
-        description="Every video YTarr knows of from this channel, downloaded or not, by upload date."
-        columns={["Month", "Uploads"]}
-        rows={s.uploads_per_month.map((m) => [m.month, m.uploads]).reverse()}
-      >
-        <BarChart
-          h={180}
-          data={months}
-          dataKey="month"
-          series={[{ name: "Uploads", color: s1 }]}
-          gridAxis="x"
-          tickLine="none"
-          barProps={{ radius: [4, 4, 0, 0] }}
-          maxBarWidth={24}
-          yAxisProps={{ allowDecimals: false }}
-          aria-label="Uploads per month"
-        />
-      </ChartCard>
+      {active.length > 0 && (
+        <ChartCard
+          title="Uploads per month"
+          description="Every video YTarr knows of from this channel, downloaded or not, by upload date."
+          columns={["Month", "Uploads"]}
+          rows={active.map((m) => [m.month, m.uploads]).reverse()}
+        >
+          <BarChart
+            h={140}
+            data={months}
+            dataKey="month"
+            series={[{ name: "Uploads", color: s1 }]}
+            gridAxis="x"
+            tickLine="none"
+            barProps={{ radius: [4, 4, 0, 0] }}
+            maxBarWidth={24}
+            yAxisProps={{ allowDecimals: false }}
+            aria-label="Uploads per month"
+          />
+        </ChartCard>
+      )}
     </Stack>
   );
 }

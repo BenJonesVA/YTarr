@@ -11,6 +11,7 @@ import { ChannelsPage } from "./pages/ChannelsPage";
 import { CleanupPage } from "./pages/CleanupPage";
 import { LoginPage } from "./pages/LoginPage";
 import { NotificationsPage } from "./pages/NotificationsPage";
+import { OverviewPage } from "./pages/OverviewPage";
 import { ForYouPage } from "./pages/ForYouPage";
 import { PlexPage } from "./pages/PlexPage";
 import { ProfilePage } from "./pages/ProfilePage";
@@ -20,6 +21,8 @@ import { RuleEditorPage } from "./pages/RuleEditorPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { SystemPage } from "./pages/SystemPage";
 import { UsersPage } from "./pages/UsersPage";
+import { VideosPage } from "./pages/VideosPage";
+import { WatchPage } from "./pages/WatchPage";
 
 // The charts library is large: load it only when someone opens a page with charts.
 const StatsPage = lazy(() => import("./pages/StatsPage").then((m) => ({ default: m.StatsPage })));
@@ -33,12 +36,14 @@ const shared = [
   { path: "for-you", element: <ForYouPage /> },
   { path: "channels", element: <ChannelsPage /> },
   { path: "channels/:id", element: <ChannelPage /> },
+  { path: "videos", element: <VideosPage /> },
+  { path: "watch/:id", element: <WatchPage /> },
   { path: "requests", element: <RequestsPage /> },
   { path: "profile", element: <ProfilePage /> },
 ];
 
 const adminRoutes = [
-  { index: true, element: <ChannelsPage /> },
+  { index: true, element: <OverviewPage /> },
   ...shared,
   { path: "queue", element: <QueuePage /> },
   { path: "cleanup", element: <CleanupPage /> },

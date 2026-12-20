@@ -1,0 +1,57 @@
+/* One grid for both layouts, so switching to theater never remounts the <video>. */
+.page {
+  display: grid;
+  gap: 18px 32px;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "player" "info" "side";
+}
+
+.player,
+.info,
+.side {
+  min-width: 0;
+}
+.player {
+  grid-area: player;
+}
+.info {
+  grid-area: info;
+}
+.side {
+  grid-area: side;
+}
+
+.video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #000;
+}
+
+@media (min-width: 75em) {
+  .page {
+    grid-template-columns: minmax(0, 1fr) 340px;
+    grid-template-rows: auto 1fr;
+    grid-template-areas: "player side" "info side";
+    align-items: start;
+  }
+
+  /* Theater: the player spans the whole main area, edge to edge, on a black band. */
+  .page[data-theater] {
+    grid-template-areas: "player player" "info side";
+  }
+  .page[data-theater] .player {
+    --bleed: calc(100vw - var(--app-shell-navbar-offset, 0rem));
+    width: var(--bleed);
+    margin-inline: calc(50% - var(--bleed) / 2);
+    margin-top: -28px;
+    background: #000;
+  }
+  .page[data-theater] .video {
+    border-radius: 0;
+    max-height: calc(100vh - 140px);
+    margin-inline: auto;
+  }
+}

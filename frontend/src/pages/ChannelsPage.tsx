@@ -1,12 +1,13 @@
 import {
   Badge,
+  Box,
   Button,
   Card,
   Center,
+  Flex,
   Group,
   Loader,
-  SegmentedControl,
-  SimpleGrid,
+  Select,
   Stack,
   Text,
   TextInput,
@@ -20,54 +21,111 @@ import { Link, useSearchParams } from "react-router";
 import { api, type Channel } from "../api";
 import { useIsAdmin } from "../auth";
 import { AddChannelModal } from "../components/AddChannelModal";
+import { ChannelAvatar } from "../components/ChannelAvatar";
+import { FilterChip } from "../components/FilterChip";
 import { ImportModal } from "../components/ImportModal";
 import { RequestChannelModal } from "../components/RequestChannelModal";
-import { ChannelAvatar } from "../components/ChannelAvatar";
+import { thumbUrl, VideoGrid } from "../components/VideoCard";
 import { ago, bytes } from "../format";
+import { surfaces } from "../theme";
+
+/** When the channel last did anything: its newest upload, or when it was added. */
+const activity = (c: Channel) => c.last_seen_upload ?? c.last_upload ?? c.added_at;
+
+const SORTS: Record<string, { label: string; cmp: (a: Channel, b: Channel) => number }> = {
+  recent: { label: "Recent activity", cmp: (a, b) => activity(b).localeCompare(activity(a)) },
+  name: { label: "Name", cmp: (a, b) => a.name.localeCompare(b.name) },
+  size: { label: "Size on disk", cmp: (a, b) => b.size_bytes - a.size_bytes },
+  unwatched: { label: "Most unwatched", cmp: (a, b) => b.unwatched - a.unwatched },
+};
+
+const FILTERS: Record<string, { label: string; test: (c: Channel) => boolean }> = {
+  all: { label: "All", test: () => true },
+  unwatched: { label: "Unwatched", test: (c) => c.unwatched > 0 },
+  paused: { label: "Paused", test: (c) => c.paused },
+  error: { label: "Problems", test: (c) => !!c.sync_error || c.terminated },
+};
+
+function StatusBadge({ c }: { c: Channel }) {
+  const pending = (c.counts.queued ?? 0) + (c.counts.downloading ?? 0);
+  if (c.terminated) return <Badge color="red">Gone from YouTube</Badge>;
+  if (c.sync_error) return <Badge color="orange">Sync error</Badge>;
+  if (c.paused) return <Badge color="gray">Paused</Badge>;
+  if (!c.initial_sync_done) return <Badge color="blue">Syncing…</Badge>;
+  if (pending) return <Badge color="blue">{pending} queued</Badge>;
+  return null;
+}
 
 function ChannelCard({ channel: c }: { channel: Channel }) {
   const downloaded = c.counts.downloaded ?? 0;
-  const pending = (c.counts.queued ?? 0) + (c.counts.downloading ?? 0);
   return (
     <Card
-      withBorder
-      padding="lg"
+      padding={0}
       component={Link}
       to={`/channels/${c.id}`}
-      style={{ textDecoration: "none" }}
+      style={{ textDecoration: "none", overflow: "hidden" }}
     >
-      <Stack align="center" gap={8}>
-        <ChannelAvatar channel={c} size={96} radius={96} />
-        <Text fw={600} ta="center" lineClamp={1}>
-          {c.name}
-        </Text>
-        <Text size="xs" c="dimmed">
-          {c.handle ?? ""}
-        </Text>
-        <Group gap={6} justify="center">
-          {c.terminated ? (
-            <Badge color="red">Gone from YouTube</Badge>
-          ) : c.paused ? (
-            <Badge color="gray">Paused</Badge>
-          ) : !c.initial_sync_done ? (
-            <Badge color="blue" variant="light">
-              Syncing…
-            </Badge>
-          ) : null}
-          {c.sync_error && !c.terminated && (
-            <Badge color="orange" variant="light">
-              Sync error
+      {/* A row with a small thumbnail on phones, a tile with the thumbnail on top above that. */}
+      <Flex direction={{ base: "row", xs: "column" }} align={{ base: "center", xs: "stretch" }}>
+        <Box
+          pos="relative"
+          w={{ base: 128, xs: "100%" }}
+          style={{ aspectRatio: "16 / 9", flex: "none" }}
+          bg={surfaces.raised}
+        >
+          {c.latest_video_id ? (
+            <img
+              src={thumbUrl(c.latest_video_id)}
+              alt=""
+              loading="lazy"
+              style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+            />
+          ) : (
+            <Center h="100%" px={8}>
+              <Text fz={{ base: 11, xs: 13 }} c="dimmed" ta="center">
+                Nothing downloaded yet
+              </Text>
+            </Center>
+          )}
+          <Group gap={6} pos="absolute" top={8} left={8}>
+            <StatusBadge c={c} />
+          </Group>
+          {c.unwatched > 0 && (
+            <Badge pos="absolute" bottom={8} right={8} color="dark" variant="filled" tt="none">
+              {c.unwatched}
+              <Box component="span" visibleFrom="xs">
+                &nbsp;unwatched
+              </Box>
             </Badge>
           )}
-          {pending > 0 && <Badge variant="light">{pending} queued</Badge>}
+        </Box>
+        <Group gap={12} p={{ base: 10, xs: 14 }} wrap="nowrap" align="flex-start" miw={0}>
+          <ChannelAvatar
+            channel={c}
+            size={40}
+            radius={40}
+            style={{ flex: "none" }}
+            visibleFrom="xs"
+          />
+          <Box miw={0}>
+            <Text fw={600} lineClamp={1} title={c.name}>
+              {c.name}
+            </Text>
+            <Text fz={13} c="dimmed" lineClamp={1}>
+              {downloaded
+                ? `${downloaded} video${downloaded === 1 ? "" : "s"} · ${bytes(c.size_bytes)}`
+                : "Waiting for new uploads"}
+            </Text>
+            <Text fz={12} c="dimmed">
+              {c.last_seen_upload
+                ? `Last upload ${ago(c.last_seen_upload)}`
+                : c.initial_sync_done
+                  ? "No uploads found"
+                  : `Added ${ago(c.added_at)}`}
+            </Text>
+          </Box>
         </Group>
-        <Text size="sm" c="dimmed">
-          {downloaded} video{downloaded === 1 ? "" : "s"} · {bytes(c.size_bytes)}
-        </Text>
-        <Text size="xs" c="dimmed">
-          Latest upload {ago(c.last_upload)}
-        </Text>
-      </Stack>
+      </Flex>
     </Card>
   );
 }
@@ -78,33 +136,39 @@ export function ChannelsPage() {
   const [importOpen, importModal] = useDisclosure(false);
   const [search, setSearch] = useState("");
   const [params, setParams] = useSearchParams();
-  const show = params.get("f") ?? "all";
+  const show = FILTERS[params.get("f") ?? ""] ? params.get("f")! : "all";
+  const sort = SORTS[params.get("sort") ?? ""] ? params.get("sort")! : "recent";
+  const setParam = (key: string, value: string, fallback: string) =>
+    setParams((p) => {
+      if (value === fallback) p.delete(key);
+      else p.set(key, value);
+      return p;
+    });
   const channels = useQuery({
     queryKey: ["channels"],
     queryFn: () => api<Channel[]>("/api/channels"),
   });
-  const matches: Record<string, (c: Channel) => boolean> = {
-    all: () => true,
-    paused: (c) => c.paused,
-    error: (c) => !!c.sync_error || c.terminated,
-  };
-  const list = (channels.data ?? []).filter(
-    (c) =>
-      matches[show]?.(c) !== false &&
-      `${c.name} ${c.handle ?? ""}`.toLowerCase().includes(search.toLowerCase()),
-  );
+  const all = channels.data ?? [];
+  const needle = search.trim().toLowerCase();
+  const list = all
+    .filter(
+      (c) => FILTERS[show].test(c) && `${c.name} ${c.handle ?? ""}`.toLowerCase().includes(needle),
+    )
+    .sort(SORTS[sort].cmp);
 
   return (
-    <Stack>
-      <Group justify="space-between">
-        <Title order={2}>Channels</Title>
+    <Stack gap={24}>
+      <Group justify="space-between" align="flex-end">
+        <div>
+          <Title order={1}>Channels</Title>
+          {all.length > 0 && (
+            <Text c="dimmed" mt={4}>
+              {all.length} channel{all.length === 1 ? "" : "s"} ·{" "}
+              {bytes(all.reduce((n, c) => n + c.size_bytes, 0))} on disk
+            </Text>
+          )}
+        </div>
         <Group>
-          <TextInput
-            placeholder="Filter"
-            leftSection={<IconSearch size={16} />}
-            value={search}
-            onChange={(e) => setSearch(e.currentTarget.value)}
-          />
           {admin ? (
             <>
               <Button
@@ -125,25 +189,47 @@ export function ChannelsPage() {
           )}
         </Group>
       </Group>
-      {(channels.data?.length ?? 0) > 0 && (
-        <SegmentedControl
-          w="fit-content"
-          size="xs"
-          value={show}
-          onChange={(v) => setParams(v === "all" ? {} : { f: v })}
-          data={[
-            { value: "all", label: `All ${channels.data?.length ?? ""}` },
-            { value: "paused", label: "Paused" },
-            { value: "error", label: "Problems" },
-          ]}
-        />
+      {all.length > 0 && (
+        <Group justify="space-between" gap="sm">
+          <Group gap={8}>
+            {Object.entries(FILTERS).map(([key, f]) => (
+              <FilterChip
+                key={key}
+                active={show === key}
+                count={all.filter(f.test).length}
+                onClick={() => setParam("f", key, "all")}
+              >
+                {f.label}
+              </FilterChip>
+            ))}
+          </Group>
+          <Group gap="sm" w={{ base: "100%", sm: "auto" }} wrap="nowrap">
+            <TextInput
+              placeholder="Find a channel"
+              aria-label="Find a channel"
+              leftSection={<IconSearch size={16} />}
+              value={search}
+              onChange={(e) => setSearch(e.currentTarget.value)}
+              w={{ base: "100%", sm: 200 }}
+            />
+            <Select
+              aria-label="Sort channels"
+              w={{ base: 150, sm: 180 }}
+              style={{ flex: "none" }}
+              allowDeselect={false}
+              value={sort}
+              onChange={(v) => v && setParam("sort", v, "recent")}
+              data={Object.entries(SORTS).map(([value, s]) => ({ value, label: s.label }))}
+            />
+          </Group>
+        </Group>
       )}
       {channels.isPending ? (
         <Center p="xl">
           <Loader />
         </Center>
-      ) : channels.data?.length === 0 ? (
-        <Card withBorder p="xl">
+      ) : all.length === 0 ? (
+        <Card p="xl">
           <Stack align="center">
             <Text>No channels yet.</Text>
             {admin ? (
@@ -158,12 +244,16 @@ export function ChannelsPage() {
             )}
           </Stack>
         </Card>
+      ) : list.length === 0 ? (
+        <Text c="dimmed" ta="center" p="xl">
+          No channels match.
+        </Text>
       ) : (
-        <SimpleGrid cols={{ base: 2, sm: 3, md: 4, lg: 5, xl: 6 }}>
+        <VideoGrid>
           {list.map((c) => (
             <ChannelCard key={c.id} channel={c} />
           ))}
-        </SimpleGrid>
+        </VideoGrid>
       )}
       {admin ? (
         <>

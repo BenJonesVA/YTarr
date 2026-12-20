@@ -1,5 +1,16 @@
-import { AppShell, Avatar, Badge, Burger, Group, NavLink, Text, Title } from "@mantine/core";
-import { useDisclosure } from "@mantine/hooks";
+import {
+  AppShell,
+  Avatar,
+  Badge,
+  Box,
+  Burger,
+  Group,
+  NavLink,
+  ScrollArea,
+  Stack,
+  Text,
+} from "@mantine/core";
+import { useDisclosure, useMediaQuery } from "@mantine/hooks";
 import {
   IconActivity,
   IconBell,
@@ -9,7 +20,10 @@ import {
   IconSparkles,
   IconUsers,
   IconHeartbeat,
+  IconHome,
   IconHourglass,
+  IconLayoutGrid,
+  IconPlayerPlay,
   IconLogout,
   IconDeviceTv,
   IconSettings,
@@ -23,12 +37,14 @@ import { useMe } from "../auth";
 import { useLiveEvents } from "../events";
 import { useLeaving } from "../pages/CleanupPage";
 import { useHealth } from "../pages/SystemPage";
+import { surfaces } from "../theme";
 
 const LiveContext = createContext<Record<string, Progress>>({});
 export const useLiveProgress = () => useContext(LiveContext);
 
 export function Layout() {
   const [opened, { toggle, close }] = useDisclosure();
+  const mobile = useMediaQuery("(max-width: 48em)") ?? false;
   const progress = useLiveEvents();
   const { pathname } = useLocation();
   const qc = useQueryClient();
@@ -59,81 +75,98 @@ export function Layout() {
     match: (p: string) => boolean;
     badge?: number | null;
     badgeColor?: string;
+    badgeVariant?: string;
   };
+  type Group = { label: string; links: Link[] };
+  const exact = (to: string) => (p: string) => p === to;
   const forYou: Link = {
     to: "/for-you",
     label: "For you",
     icon: IconSparkles,
-    match: (p) => p === "/for-you",
+    match: exact("/for-you"),
+  };
+  const videos: Link = {
+    to: "/videos",
+    label: "Videos",
+    icon: IconPlayerPlay,
+    match: (p) => p === "/videos" || p.startsWith("/watch"),
+  };
+  const channels: Link = {
+    to: "/channels",
+    label: "Channels",
+    icon: IconLayoutGrid,
+    match: (p) => p.startsWith("/channels"),
   };
   const requestsLink: Link = {
     to: "/requests",
     label: "Requests",
     icon: IconInbox,
-    match: (p) => p === "/requests",
+    match: exact("/requests"),
     badge: admin ? requests.data?.pending || null : null,
-    badgeColor: "grape",
+    badgeColor: "coral",
+    badgeVariant: "filled",
   };
-  const links: Link[] = admin
+  const groups: Group[] = admin
     ? [
         {
-          to: "/",
-          label: "Channels",
-          icon: IconVideo,
-          match: (p) => p === "/" || p.startsWith("/channels"),
-        },
-        forYou,
-        requestsLink,
-        {
-          to: "/queue",
-          label: "Queue",
-          icon: IconDownload,
-          match: (p) => p === "/queue",
-          badge: active + queued || null,
+          label: "Library",
+          links: [
+            { to: "/", label: "Overview", icon: IconHome, match: exact("/") },
+            videos,
+            channels,
+            forYou,
+            requestsLink,
+          ],
         },
         {
-          to: "/cleanup",
-          label: "Cleanup",
-          icon: IconHourglass,
-          match: (p) => p.startsWith("/cleanup"),
-          badge: leaving.data?.count || null,
-          badgeColor: "yellow",
-        },
-        { to: "/activity", label: "Activity", icon: IconActivity, match: (p) => p === "/activity" },
-        { to: "/stats", label: "Stats", icon: IconChartBar, match: (p) => p === "/stats" },
-        {
-          to: "/system",
-          label: "System",
-          icon: IconHeartbeat,
-          match: (p) => p === "/system",
-          badge: problems.length || null,
-          badgeColor: problems.some((c) => c.level === "error") ? "red" : "orange",
-        },
-        { to: "/users", label: "Users", icon: IconUsers, match: (p) => p === "/users" },
-        { to: "/plex", label: "Plex", icon: IconDeviceTv, match: (p) => p === "/plex" },
-        {
-          to: "/notifications",
-          label: "Notifications",
-          icon: IconBell,
-          match: (p) => p === "/notifications",
+          label: "Downloads",
+          links: [
+            {
+              to: "/queue",
+              label: "Queue",
+              icon: IconDownload,
+              match: exact("/queue"),
+              badge: active + queued || null,
+            },
+            { to: "/activity", label: "Activity", icon: IconActivity, match: exact("/activity") },
+            {
+              to: "/cleanup",
+              label: "Cleanup",
+              icon: IconHourglass,
+              match: (p) => p.startsWith("/cleanup"),
+              badge: leaving.data?.count || null,
+              badgeColor: "yellow",
+            },
+          ],
         },
         {
-          to: "/settings",
-          label: "Settings",
-          icon: IconSettings,
-          match: (p) => p === "/settings",
+          label: "Insights",
+          links: [{ to: "/stats", label: "Stats", icon: IconChartBar, match: exact("/stats") }],
+        },
+        {
+          label: "Admin",
+          links: [
+            {
+              to: "/system",
+              label: "System",
+              icon: IconHeartbeat,
+              match: exact("/system"),
+              badge: problems.length || null,
+              badgeColor: problems.some((c) => c.level === "error") ? "red" : "orange",
+            },
+            { to: "/users", label: "Users", icon: IconUsers, match: exact("/users") },
+            { to: "/plex", label: "Plex", icon: IconDeviceTv, match: exact("/plex") },
+            {
+              to: "/notifications",
+              label: "Notifications",
+              icon: IconBell,
+              match: exact("/notifications"),
+            },
+            { to: "/settings", label: "Settings", icon: IconSettings, match: exact("/settings") },
+          ],
         },
       ]
-    : [
-        forYou,
-        {
-          to: "/channels",
-          label: "Channels",
-          icon: IconVideo,
-          match: (p) => p.startsWith("/channels"),
-        },
-        requestsLink,
-      ];
+    : [{ label: "Library", links: [forYou, videos, channels, requestsLink] }];
 
   const logout = async () => {
     await post("/api/auth/logout");
@@ -141,46 +174,86 @@ export function Layout() {
     qc.invalidateQueries({ queryKey: ["auth"] });
   };
 
+  const brand = (
+    <Group gap={10} wrap="nowrap">
+      <img src="/favicon.svg" width={30} height={30} alt="" />
+      <Text fw={800} fz={18} style={{ letterSpacing: "-0.02em" }}>
+        YTarr
+      </Text>
+    </Group>
+  );
+
   return (
     <LiveContext.Provider value={progress}>
       <AppShell
-        header={{ height: 56 }}
-        navbar={{ width: 220, breakpoint: "sm", collapsed: { mobile: !opened } }}
-        padding="lg"
+        header={{ height: 56, collapsed: !mobile }}
+        navbar={{ width: 232, breakpoint: "sm", collapsed: { mobile: !opened } }}
+        padding={0}
       >
-        <AppShell.Header>
+        <AppShell.Header bg={surfaces.sidebar} style={{ borderColor: surfaces.border }}>
           <Group h="100%" px="md" gap="sm">
-            <Burger opened={opened} onClick={toggle} hiddenFrom="sm" size="sm" />
-            <img src="/favicon.svg" width={26} height={26} alt="" />
-            <Title order={3} fw={800}>
-              YTarr
-            </Title>
+            <Burger opened={opened} onClick={toggle} hiddenFrom="sm" size="sm" aria-label="Menu" />
+            {brand}
           </Group>
         </AppShell.Header>
-        <AppShell.Navbar p="sm">
-          <AppShell.Section grow>
-            {links.map((l) => (
-              <NavLink
-                key={l.to}
-                component={RouterLink}
-                to={l.to}
-                label={l.label}
-                leftSection={<l.icon size={18} />}
-                active={l.match(pathname)}
-                onClick={close}
-                rightSection={
-                  l.badge ? (
-                    <Badge size="sm" variant="filled" circle={l.badge < 10} color={l.badgeColor}>
-                      {l.badge}
-                    </Badge>
-                  ) : null
-                }
-              />
-            ))}
+        <AppShell.Navbar
+          px={14}
+          py={20}
+          bg={surfaces.sidebar}
+          style={{ borderColor: surfaces.border }}
+        >
+          <AppShell.Section visibleFrom="sm" px={8} pb={18}>
+            {brand}
           </AppShell.Section>
-          <AppShell.Section>
+          <AppShell.Section grow component={ScrollArea} type="never">
+            <Stack gap={18} component="nav" aria-label="Main">
+              {groups.map((g) => (
+                <div key={g.label}>
+                  <Text
+                    fz={11}
+                    fw={600}
+                    tt="uppercase"
+                    c="dark.3"
+                    px={10}
+                    pb={6}
+                    style={{ letterSpacing: "0.08em" }}
+                  >
+                    {g.label}
+                  </Text>
+                  <Stack gap={2}>
+                    {g.links.map((l) => (
+                      <NavLink
+                        key={l.to}
+                        component={RouterLink}
+                        to={l.to}
+                        label={l.label}
+                        leftSection={<l.icon size={18} stroke={1.8} />}
+                        active={l.match(pathname)}
+                        onClick={close}
+                        fw={500}
+                        style={{ borderRadius: 8 }}
+                        rightSection={
+                          l.badge ? (
+                            <Badge
+                              size="sm"
+                              radius="xl"
+                              variant={l.badgeVariant ?? "light"}
+                              color={l.badgeColor ?? "gray"}
+                            >
+                              {l.badge}
+                            </Badge>
+                          ) : null
+                        }
+                      />
+                    ))}
+                  </Stack>
+                </div>
+              ))}
+            </Stack>
+          </AppShell.Section>
+          <AppShell.Section pt={12} style={{ borderTop: `1px solid ${surfaces.border}` }}>
             {queue.data?.throttled_until && (
-              <Text size="xs" c="orange" mb="xs">
+              <Text size="xs" c="orange" mb="xs" px={10}>
                 YouTube is throttling; paused
               </Text>
             )}
@@ -190,18 +263,28 @@ export function Layout() {
               active={pathname === "/profile"}
               onClick={close}
               label={me.name}
-              description={admin ? "Admin" : "Your profile"}
+              fw={600}
+              style={{ borderRadius: 8 }}
+              description={admin ? "Administrator" : "Your profile"}
               leftSection={
-                <Avatar src={me.thumb} size={24} radius="xl">
-                  {me.name.slice(0, 1).toUpperCase()}
-                </Avatar>
+                <Avatar src={me.thumb} size={32} radius="xl" name={me.name} color="initials" />
               }
             />
-            <NavLink label="Log out" leftSection={<IconLogout size={18} />} onClick={logout} />
+            <NavLink
+              label="Log out"
+              leftSection={<IconLogout size={18} stroke={1.8} />}
+              onClick={logout}
+              style={{ borderRadius: 8 }}
+            />
           </AppShell.Section>
         </AppShell.Navbar>
-        <AppShell.Main>
-          <Outlet />
+        {/* clip, not hidden: lets theater mode bleed to the edges without a sideways scrollbar */}
+        <AppShell.Main bg={surfaces.page} style={{ overflowX: "clip" }}>
+          <Box px={{ base: 16, sm: 40 }} pt={28} pb={48}>
+            <Box maw={1180} mx="auto">
+              <Outlet />
+            </Box>
+          </Box>
         </AppShell.Main>
       </AppShell>
     </LiveContext.Provider>

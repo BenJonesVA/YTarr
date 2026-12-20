@@ -14,7 +14,16 @@ from ytarr.auth import require_admin
 from ytarr.config import get_env
 from ytarr.db.session import get_session
 from ytarr.plex import sync as plex_sync
-from ytarr.services import activity, cleanup, jobs, library, poller, recommend, ytdlp_manager
+from ytarr.services import (
+    activity,
+    cleanup,
+    cookies,
+    jobs,
+    library,
+    poller,
+    recommend,
+    ytdlp_manager,
+)
 from ytarr.services import health as health_svc
 from ytarr.services import settings as settings_svc
 from ytarr.services.queue import queue
@@ -33,14 +42,18 @@ def health() -> dict[str, Any]:
 
 @router.get("/settings", dependencies=auth)
 def get_settings(s: Session = Depends(get_session)) -> dict[str, Any]:
+    path = get_env().cookies_path
+    expiry = cookies.file_expiry(path) if path.exists() else None
     return settings_svc.load_settings(s).model_dump() | {
-        "cookies_present": get_env().cookies_path.exists()
+        "cookies_present": path.exists(),
+        "cookies_expire_at": expiry.isoformat() if expiry else None,
     }
 
 
 @router.put("/settings", dependencies=auth)
 def put_settings(body: dict[str, Any], s: Session = Depends(get_session)) -> dict[str, Any]:
     body.pop("cookies_present", None)
+    body.pop("cookies_expire_at", None)
     try:
         new = settings_svc.AppSettings.model_validate(
             settings_svc.load_settings(s).model_dump() | body

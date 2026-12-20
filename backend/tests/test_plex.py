@@ -40,12 +40,15 @@ class FakePlex:
         self.agents: list[dict[str, Any]] = []
         self.history: list[dict[str, Any]] = []  # {"accountID", "ratingKey", "viewedAt"}
 
-    def episode(self, key: str, path: str, views: int = 0, last: int | None = None) -> None:
+    def episode(
+        self, key: str, path: str, views: int = 0, last: int | None = None, offset: int = 0
+    ) -> None:
         self.episodes.append(
             {
                 "ratingKey": key,
                 "viewCount": views or None,
                 "lastViewedAt": last,
+                "viewOffset": offset or None,
                 "Media": [{"Part": [{"file": path}]}],
             }
         )
@@ -72,6 +75,8 @@ class FakePlex:
             }
         elif p.endswith("/refresh"):
             pass
+        elif p in ("/:/progress", "/:/scrobble"):
+            self.calls[-1] += f" key={q['key']}" + (f" time={q['time']}" if "time" in q else "")
         elif p == "/media/providers/metadata" and req.method == "POST":
             self.providers.append(
                 {"id": 7, "identifier": "tv.plex.agents.custom.ytarr", "uri": q["uri"]}

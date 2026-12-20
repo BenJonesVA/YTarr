@@ -1,3 +1,4 @@
+import dayjs from "dayjs";
 import {
   Alert,
   Badge,
@@ -32,7 +33,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function CookiesCard({ present }: { present: boolean }) {
+function CookiesCard({ present, expires }: { present: boolean; expires: string | null }) {
   const qc = useQueryClient();
   const upload = useMutation({
     mutationFn: (file: File) => {
@@ -61,6 +62,22 @@ function CookiesCard({ present }: { present: boolean }) {
         <Badge color={present ? "teal" : "gray"} leftSection={<IconCookie size={12} />}>
           {present ? "Cookies uploaded" : "No cookies"}
         </Badge>
+        {present && expires && (
+          <Badge
+            variant="light"
+            color={
+              dayjs(expires).isBefore(dayjs())
+                ? "red"
+                : dayjs(expires).diff(dayjs(), "day") < 14
+                  ? "yellow"
+                  : "gray"
+            }
+          >
+            {dayjs(expires).isBefore(dayjs())
+              ? "Sign-in expired"
+              : `Sign-in expires ${dayjs(expires).fromNow()}`}
+          </Badge>
+        )}
         <FileButton onChange={(f) => f && upload.mutate(f)} accept=".txt,text/plain">
           {(props) => (
             <Button {...props} variant="default" size="xs" loading={upload.isPending}>
@@ -242,7 +259,10 @@ export function SettingsPage() {
         />
       </Section>
 
-      <CookiesCard present={settings.data?.cookies_present ?? false} />
+      <CookiesCard
+        present={settings.data?.cookies_present ?? false}
+        expires={settings.data?.cookies_expire_at ?? null}
+      />
     </Stack>
   );
 }

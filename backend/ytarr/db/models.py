@@ -137,6 +137,9 @@ class Video(SQLModel, table=True):
     plex_rating_key: str | None = None
     plex_views: int | None = None
     plex_last_viewed_at: datetime | None = Field(default=None, sa_type=UTCDateTime)
+    # Where the owner stopped part way through, in seconds (Plex's viewOffset, or the in-app
+    # player). None when not started or finished.
+    view_offset: int | None = None
 
 
 class RuleGroup(SQLModel, table=True):

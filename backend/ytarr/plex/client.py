@@ -124,6 +124,26 @@ class Plex:
             if not items or start >= total:
                 return
 
+    async def progress(self, rating_key: str, offset_ms: int, duration_ms: int | None) -> None:
+        """Set the token owner's resume point for an episode."""
+        params: dict[str, Any] = {
+            "key": rating_key,
+            "identifier": "com.plexapp.plugins.library",
+            "time": offset_ms,
+            "state": "stopped",
+        }
+        if duration_ms:
+            params["duration"] = duration_ms
+        await self._req("GET", "/:/progress", params=params)
+
+    async def scrobble(self, rating_key: str) -> None:
+        """Mark an episode watched for the token owner."""
+        await self._req(
+            "GET",
+            "/:/scrobble",
+            params={"key": rating_key, "identifier": "com.plexapp.plugins.library"},
+        )
+
     async def history(
         self, section_id: str, account_id: int, since: int, limit: int = 2000
     ) -> AsyncIterator[dict[str, Any]]:

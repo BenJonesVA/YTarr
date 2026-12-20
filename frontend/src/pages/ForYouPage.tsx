@@ -1,3 +1,4 @@
+import { VideoCard, VideoGrid } from "../components/VideoCard";
 import {
   ActionIcon,
   Alert,
@@ -17,19 +18,60 @@ import {
   TextInput,
   Title,
   Tooltip,
+  UnstyledButton,
+  useMatches,
 } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { IconPlus, IconRefresh, IconSearch, IconX } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { api, post, type Recommendation, type Recommendations } from "../api";
 import { useIsAdmin } from "../auth";
 import { useRequestChannel } from "../components/RequestChannelModal";
-import { duration } from "../format";
 
 const SUBSCRIBED = "You subscribe on YouTube";
+
+/** Section heading with the Overview's "See all" link, here expanding in place. */
+function SectionHead({
+  title,
+  sub,
+  toggle,
+  right,
+}: Readonly<{
+  title: string;
+  sub?: ReactNode;
+  toggle?: { open: boolean; total: number; onClick: () => void };
+  right?: ReactNode;
+}>) {
+  return (
+    <Group justify="space-between" align="flex-end" gap="md">
+      <div style={{ flex: 1, minWidth: 240 }}>
+        <Title order={4}>{title}</Title>
+        {sub && (
+          <Text size="sm" c="dimmed">
+            {sub}
+          </Text>
+        )}
+      </div>
+      <Group gap="md">
+        {right}
+        {toggle && (
+          <UnstyledButton
+            fw={600}
+            c="coral.3"
+            style={{ whiteSpace: "nowrap" }}
+            onClick={toggle.onClick}
+            aria-expanded={toggle.open}
+          >
+            {toggle.open ? "Show fewer" : `See all ${toggle.total}`}
+          </UnstyledButton>
+        )}
+      </Group>
+    </Group>
+  );
+}
 
 /** Request (or, for admins, add) a recommended channel, and dismiss one. */
 function useRecActions(rec: Recommendation) {
@@ -54,8 +96,8 @@ function RecCard({ rec, admin }: Readonly<{ rec: Recommendation; admin: boolean 
     <Card withBorder padding="md">
       <Stack gap="sm" h="100%">
         <Group wrap="nowrap" align="flex-start" justify="space-between">
-          <Group wrap="nowrap" gap="sm">
-            <Avatar src={rec.thumb_url} size={52} radius={52} alt="">
+          <Group wrap="nowrap" gap="sm" miw={0}>
+            <Avatar src={rec.thumb_url} size={52} radius={52} alt="" style={{ flex: "none" }}>
               {rec.name.slice(0, 1)}
             </Avatar>
             <div style={{ minWidth: 0 }}>
@@ -204,7 +246,7 @@ function SubRow({ rec, admin }: Readonly<{ rec: Recommendation; admin: boolean }
   );
 }
 
-const SUBS_SHOWN = 25;
+const SUBS_SHOWN = 10;
 
 function Subscriptions({ subs, admin }: Readonly<{ subs: Recommendation[]; admin: boolean }>) {
   const [filter, setFilter] = useState("");
@@ -216,25 +258,27 @@ function Subscriptions({ subs, admin }: Readonly<{ subs: Recommendation[]; admin
     : subs;
   const shown = all || q ? matching : matching.slice(0, SUBS_SHOWN);
   return (
-    <Stack gap="xs">
-      <Group justify="space-between" align="flex-end">
-        <div>
-          <Title order={4}>Your YouTube subscriptions</Title>
-          <Text size="sm" c="dimmed">
-            {subs.length} channel{subs.length === 1 ? "" : "s"} you follow on YouTube that YTarr
-            doesn't have yet, the ones you watch and like most first.
-          </Text>
-        </div>
-        {subs.length > SUBS_SHOWN && (
-          <TextInput
-            placeholder="Find a channel"
-            leftSection={<IconSearch size={14} />}
-            value={filter}
-            onChange={(e) => setFilter(e.currentTarget.value)}
-            w={220}
-          />
-        )}
-      </Group>
+    <Stack gap="xs" id="subscriptions">
+      <SectionHead
+        title="Your YouTube subscriptions"
+        sub={`${subs.length} channel${subs.length === 1 ? "" : "s"} you follow on YouTube that YTarr doesn't have yet, the ones you watch and like most first.`}
+        toggle={
+          !q && subs.length > SUBS_SHOWN
+            ? { open: all, total: subs.length, onClick: () => setAll((a) => !a) }
+            : undefined
+        }
+        right={
+          subs.length > SUBS_SHOWN && (
+            <TextInput
+              placeholder="Find a channel"
+              leftSection={<IconSearch size={14} />}
+              value={filter}
+              onChange={(e) => setFilter(e.currentTarget.value)}
+              w={220}
+            />
+          )
+        }
+      />
       <Card withBorder padding={0}>
         <Table verticalSpacing="xs" highlightOnHover>
           <Table.Tbody>
@@ -249,10 +293,35 @@ function Subscriptions({ subs, admin }: Readonly<{ subs: Recommendation[]; admin
           </Text>
         )}
       </Card>
-      {!q && !all && matching.length > SUBS_SHOWN && (
-        <Button variant="subtle" onClick={() => setAll(true)} style={{ alignSelf: "center" }}>
-          Show all {matching.length}
-        </Button>
+    </Stack>
+  );
+}
+
+function Suggestions({
+  channels,
+  admin,
+}: Readonly<{ channels: Recommendation[]; admin: boolean }>) {
+  const [all, setAll] = useState(false);
+  // One row of cards until expanded, however many columns fit.
+  const cols = useMatches({ base: 1, sm: 2, md: 3, xl: 4 });
+  const limit = cols === 1 ? 3 : cols;
+  const shown = all ? channels : channels.slice(0, limit);
+  return (
+    <Stack gap="xs">
+      <SectionHead
+        title="Channels you might like"
+        toggle={
+          channels.length > limit
+            ? { open: all, total: channels.length, onClick: () => setAll((a) => !a) }
+            : undefined
+        }
+      />
+      {channels.length > 0 && (
+        <SimpleGrid cols={cols}>
+          {shown.map((r) => (
+            <RecCard key={r.id} rec={r} admin={admin} />
+          ))}
+        </SimpleGrid>
       )}
     </Stack>
   );
@@ -261,28 +330,27 @@ function Subscriptions({ subs, admin }: Readonly<{ subs: Recommendation[]; admin
 function UpNext({ items }: Readonly<{ items: Recommendations["up_next"] }>) {
   if (items.length === 0) return null;
   return (
-    <Stack gap="xs">
-      <Title order={4}>Up next in Plex</Title>
-      <Text size="sm" c="dimmed">
-        New, unwatched videos from the channels you watch most.
-      </Text>
-      <SimpleGrid cols={{ base: 1, sm: 2, md: 3, lg: 4 }}>
+    <Stack gap="md">
+      <div>
+        <Title order={4}>Up next</Title>
+        <Text size="sm" c="dimmed">
+          New, unwatched videos from the channels you watch most. Play them here or in Plex.
+        </Text>
+      </div>
+      <VideoGrid>
         {items.map((v) => (
-          <Card key={v.id} withBorder padding="xs">
-            <Image src={`https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`} radius="sm" alt="" />
-            <Text size="sm" fw={500} lineClamp={2} mt={6}>
-              {v.title}
-            </Text>
-            <Text size="xs" c="dimmed">
-              <Anchor component={Link} to={`/channels/${v.channel_id}`} size="xs" inherit>
-                {v.channel_name}
-              </Anchor>
-              {v.published_at && ` · ${dayjs(v.published_at).fromNow()}`}
-              {v.duration ? ` · ${duration(v.duration)}` : ""}
-            </Text>
-          </Card>
+          <VideoCard
+            key={v.id}
+            video={{
+              ...v,
+              kind: "video",
+              plex_views: null,
+              view_offset: null,
+              height: null,
+            }}
+          />
         ))}
-      </SimpleGrid>
+      </VideoGrid>
     </Stack>
   );
 }
@@ -349,8 +417,8 @@ export function ForYouPage() {
 
       <UpNext items={d.up_next} />
 
-      <Title order={4}>Channels you might like</Title>
-      {d.channels.length === 0 ? (
+      <Suggestions channels={d.channels} admin={admin} />
+      {d.channels.length === 0 && (
         <Card withBorder p="xl">
           <Text c="dimmed" ta="center">
             {busy
@@ -360,12 +428,6 @@ export function ForYouPage() {
                 : "Press Refresh to build your recommendations."}
           </Text>
         </Card>
-      ) : (
-        <SimpleGrid cols={{ base: 1, sm: 2, md: 3, xl: 4 }}>
-          {d.channels.map((r) => (
-            <RecCard key={r.id} rec={r} admin={admin} />
-          ))}
-        </SimpleGrid>
       )}
 
       <Subscriptions subs={d.subscriptions} admin={admin} />
