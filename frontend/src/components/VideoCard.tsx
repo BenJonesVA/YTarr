@@ -52,6 +52,7 @@ export function VideoCard({
   badge,
   dim,
   footer,
+  href,
 }: {
   video: CardVideo;
   /** The line under the channel name; defaults to age and resolution. */
@@ -60,17 +61,16 @@ export function VideoCard({
   badge?: ReactNode;
   dim?: boolean;
   footer?: ReactNode;
+  /** Open this address in a new tab instead of the watch page (for videos not downloaded). */
+  href?: string;
 }) {
   const pct = watchedPct(v);
   const kind = KIND_LABEL[v.kind];
+  const channelUrl = `/channels/${v.channel_id}`;
   const defaultMeta = [ago(v.published_at), resolution(v.height)].filter(Boolean).join(" · ");
   return (
     <Stack gap={12} miw={0}>
-      <Link
-        to={`/watch/${v.id}`}
-        className={classes.card}
-        aria-label={`${v.title}${v.channel_name ? `, ${v.channel_name}` : ""}`}
-      >
+      <div className={classes.card}>
         <div className={`${classes.thumb} ${dim ? classes.dim : ""}`}>
           <img src={thumbUrl(v.id)} alt="" loading="lazy" />
           {v.duration ? <span className={classes.duration}>{duration(v.duration)}</span> : null}
@@ -95,25 +95,43 @@ export function VideoCard({
           ) : null}
         </div>
         <Group gap={12} wrap="nowrap" align="flex-start">
-          <Avatar
-            src={channelAvatarUrl(v.channel_id)}
-            name={v.channel_name ?? undefined}
-            color="initials"
-            size={36}
-            alt=""
-          />
+          {/* The title link stretches over the whole card; the channel links sit above it. */}
+          <Link to={channelUrl} className={classes.above} tabIndex={-1} aria-hidden>
+            <Avatar
+              src={channelAvatarUrl(v.channel_id)}
+              name={v.channel_name ?? undefined}
+              color="initials"
+              size={36}
+              alt=""
+            />
+          </Link>
           <div style={{ minWidth: 0 }}>
-            <div className={classes.title}>{v.title}</div>
+            <Link
+              to={href ?? `/watch/${v.id}`}
+              target={href ? "_blank" : undefined}
+              rel={href ? "noreferrer" : undefined}
+              className={classes.main}
+              aria-label={`${v.title}${v.channel_name ? `, ${v.channel_name}` : ""}`}
+            >
+              <div className={classes.title}>{v.title}</div>
+            </Link>
             {v.channel_name && (
-              <div className={classes.meta} style={{ marginTop: 4 }}>
+              <Link
+                to={channelUrl}
+                className={`${classes.meta} ${classes.above} ${classes.channel}`}
+                style={{ marginTop: 4 }}
+              >
                 {v.channel_name}
-              </div>
+              </Link>
             )}
             <div className={classes.meta}>{meta ?? defaultMeta}</div>
           </div>
         </Group>
-      </Link>
-      {footer}
+      </div>
+      {/* Pinned to the bottom so footers line up across a grid row. */}
+      {footer && (
+        <div style={{ marginTop: "auto", display: "flex", flexDirection: "column" }}>{footer}</div>
+      )}
     </Stack>
   );
 }

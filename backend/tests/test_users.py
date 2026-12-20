@@ -376,6 +376,78 @@ def test_auto_approve(people: tuple[TestClient, TestClient], two_channels: None)
         assert not s.exec(select(Recommendation)).all()
 
 
+def test_custom_roles(people: tuple[TestClient, TestClient], two_channels: None) -> None:
+    admin, friend = people
+    fid = friend.get("/api/auth/me").json()["id"]
+
+    roles = admin.get("/api/roles").json()
+    assert {p["key"] for p in roles["catalog"]} >= {"auto_approve", "cleanup", "queue"}
+    assert roles["roles"] == []
+    # Only admins manage roles.
+    assert friend.get("/api/roles").status_code == 403
+    assert friend.post("/api/roles", json={"name": "x"}).status_code == 403
+
+    r = admin.post(
+        "/api/roles", json={"name": "Family", "permissions": ["queue", "auto_approve", "nope"]}
+    )
+    assert r.status_code == 201, r.text
+    family = r.json()
+    assert family["permissions"] == ["auto_approve", "queue"]  # unknown ones dropped, in order
+    assert admin.post("/api/roles", json={"name": "family"}).status_code == 409
+    assert admin.post("/api/roles", json={"name": "Admin"}).status_code == 409
+
+    # Before: a plain user sees no queue and can't touch cleanup.
+    assert friend.get("/api/queue").status_code == 403
+    assert admin.patch(f"/api/users/{fid}", json={"role_id": 999}).status_code == 422
+    r = admin.patch(f"/api/users/{fid}", json={"role": "user", "role_id": family["id"]})
+    assert r.status_code == 200 and r.json()["role_name"] == "Family"
+    me = friend.get("/api/auth/me").json()
+    assert me["role"] == "user" and me["role_name"] == "Family"
+    assert me["permissions"] == ["auto_approve", "queue"]
+    assert friend.get("/api/queue").status_code == 200
+    assert friend.get("/api/activity").status_code == 200
+    assert friend.get("/api/cleanup/rules").status_code == 403
+    assert friend.get("/api/stats").status_code == 403
+    assert friend.get("/api/settings").status_code == 403
+    assert friend.get("/api/users").status_code == 403
+    assert friend.post("/api/videos/bulk", json={"ids": ["x"], "action": "pin"}).status_code == 403
+    assert admin.get("/api/roles").json()["roles"][0]["users"] == 1
+
+    # The role's auto-approve adds their requests straight away.
+    r = friend.post("/api/requests", json={"channel": cid(2)})
+    assert r.status_code == 201 and r.json()["status"] == "approved", r.text
+
+    # Cleanup lets them keep and delete videos, but not queue downloads.
+    admin.put(
+        f"/api/roles/{family['id']}", json={"name": "Family", "permissions": ["cleanup"]}
+    ).raise_for_status()
+    assert friend.get("/api/cleanup/rules").status_code == 200
+    assert friend.get("/api/system/jobs").status_code == 200  # the next cleanup's time
+    assert friend.post("/api/system/jobs/rss/run").status_code == 403
+    assert friend.get("/api/queue").status_code == 403
+    assert friend.post("/api/videos/bulk", json={"ids": ["x"], "action": "pin"}).status_code == 200
+    r = friend.post("/api/videos/bulk", json={"ids": ["x"], "action": "download"})
+    assert r.status_code == 403
+
+    # Deleting the role makes them a plain user again.
+    assert admin.delete(f"/api/roles/{family['id']}").json() == {"ok": True}
+    me = friend.get("/api/auth/me").json()
+    assert me["role_name"] == "User" and me["permissions"] == []
+    assert friend.get("/api/cleanup/rules").status_code == 403
+    with session_scope() as s:
+        assert s.get(User, fid).role_id is None  # type: ignore[union-attr]
+
+
+def test_admins_drop_custom_roles(people: tuple[TestClient, TestClient]) -> None:
+    admin, friend = people
+    fid = friend.get("/api/auth/me").json()["id"]
+    rid = admin.post("/api/roles", json={"name": "Helpers", "permissions": ["stats"]}).json()["id"]
+    admin.patch(f"/api/users/{fid}", json={"role_id": rid}).raise_for_status()
+    r = admin.patch(f"/api/users/{fid}", json={"role": "admin"})
+    assert r.json()["role"] == "admin" and r.json()["role_id"] is None
+    assert len(friend.get("/api/auth/me").json()["permissions"]) == 7
+
+
 # ---- YouTube profile ----
 
 COOKIES = (

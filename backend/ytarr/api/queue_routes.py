@@ -11,16 +11,28 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlmodel import Session, select
 
+from ytarr import permissions
 from ytarr.api.channels import video_dto
-from ytarr.auth import require_admin, require_user
-from ytarr.db.models import ActivityEvent, Channel, Video, VideoStatus
+from ytarr.auth import require_perm, require_user
+from ytarr.db.models import ActivityEvent, Channel, User, Video, VideoStatus
 from ytarr.db.session import get_session
+from ytarr.permissions import Perm
 from ytarr.services import activity, cleanup, hub, videos
 from ytarr.services.queue import queue
 from ytarr.services.ytdlp import paused_until
 
 router = APIRouter(prefix="/api", tags=["queue"], dependencies=[Depends(require_user)])
-admin = [Depends(require_admin)]  # everything but the live event stream
+queue_perm = [Depends(require_perm(Perm.QUEUE))]
+acting = [Depends(require_perm(Perm.VIDEOS, Perm.CLEANUP))]  # then _may_act per action
+# Keeping and deleting are also part of Cleanup, so its permission covers those actions.
+_CLEANUP_ACTIONS = {videos.Action.PIN, videos.Action.UNPIN, videos.Action.DELETE}
+
+
+def _may_act(s: Session, user: User, action: videos.Action) -> None:
+    perms = permissions.of(s, user)
+    if Perm.VIDEOS in perms or (Perm.CLEANUP in perms and action in _CLEANUP_ACTIONS):
+        return
+    raise HTTPException(403, "You don't have permission to do that")
 
 
 def _with_channel(s: Session, rows: list[Video]) -> list[dict[str, Any]]:
@@ -28,7 +40,7 @@ def _with_channel(s: Session, rows: list[Video]) -> list[dict[str, Any]]:
     return [video_dto(v) | {"channel_name": names.get(v.channel_id)} for v in rows]
 
 
-@router.get("/queue", dependencies=admin)
+@router.get("/queue", dependencies=queue_perm)
 def get_queue(s: Session = Depends(get_session)) -> dict[str, Any]:
     queued_q = select(Video).where(Video.status == VideoStatus.QUEUED)
     queued_total = s.exec(select(func.count()).select_from(queued_q.subquery())).one()
@@ -59,7 +71,7 @@ def get_queue(s: Session = Depends(get_session)) -> dict[str, Any]:
     }
 
 
-@router.get("/activity", dependencies=admin)
+@router.get("/activity", dependencies=queue_perm)
 def get_activity(
     limit: int = Query(100, ge=1, le=500),
     before: int | None = Query(None, description="only events with a smaller id (paging)"),
@@ -94,9 +106,12 @@ class Bulk(BaseModel):
     action: videos.Action
 
 
-@router.post("/videos/bulk", dependencies=admin)
-def bulk(body: Bulk, s: Session = Depends(get_session)) -> dict[str, Any]:
+@router.post("/videos/bulk", dependencies=acting)
+def bulk(
+    body: Bulk, user: User = Depends(require_user), s: Session = Depends(get_session)
+) -> dict[str, Any]:
     """Apply one action to many videos; ones it doesn't apply to are reported, not errors."""
+    _may_act(s, user, body.action)
     done, freed = 0, 0
     skipped: list[dict[str, str]] = []
     for vid in dict.fromkeys(body.ids):
@@ -126,10 +141,14 @@ def bulk(body: Bulk, s: Session = Depends(get_session)) -> dict[str, Any]:
     return {"done": done, "skipped": skipped, "freed_bytes": freed}
 
 
-@router.post("/videos/{video_id}/{action}", dependencies=admin)
+@router.post("/videos/{video_id}/{action}", dependencies=acting)
 def video_action(
-    video_id: str, action: videos.Action, s: Session = Depends(get_session)
+    video_id: str,
+    action: videos.Action,
+    user: User = Depends(require_user),
+    s: Session = Depends(get_session),
 ) -> dict[str, Any]:
+    _may_act(s, user, action)
     v = _video(s, video_id)
     try:
         freed = videos.apply(s, v, action)
@@ -142,7 +161,7 @@ def video_action(
     return video_dto(v) | {"freed_bytes": freed}
 
 
-@router.post("/queue/retry-failed", dependencies=admin)
+@router.post("/queue/retry-failed", dependencies=queue_perm)
 def retry_failed(s: Session = Depends(get_session)) -> dict[str, int]:
     rows = s.exec(select(Video).where(Video.status == VideoStatus.FAILED)).all()
     for v in rows:

@@ -27,15 +27,52 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { api, del, patch, post, type PlexFriend, type PlexSettings, type UserRow } from "../api";
 import { useMe } from "../auth";
+import { RolesSection, useRoles } from "../components/RolesSection";
 
-function UserRowView({ u, me }: { u: UserRow; me: number }) {
+/** The role picker's choices: the built-in roles, then the admin's own. */
+function useRoleOptions() {
+  const roles = useRoles();
+  return [
+    { value: "admin", label: "Admin" },
+    { value: "user", label: "User" },
+    ...(roles.data?.roles ?? []).map((r) => ({ value: `role:${r.id}`, label: r.name })),
+  ];
+}
+
+const roleValue = (u: Pick<UserRow, "role" | "role_id">) =>
+  u.role === "admin" ? "admin" : u.role_id ? `role:${u.role_id}` : "user";
+
+/** The API body for a choice from the role picker. */
+function roleBody(v: string): { role: UserRow["role"]; role_id: number | null } {
+  if (v === "admin") return { role: "admin", role_id: null };
+  return { role: "user", role_id: v.startsWith("role:") ? Number(v.slice(5)) : null };
+}
+
+function UserRowView({
+  u,
+  me,
+  roleOptions,
+}: {
+  u: UserRow;
+  me: number;
+  roleOptions: { value: string; label: string }[];
+}) {
   const qc = useQueryClient();
+  // Their role may already add their requests on its own.
+  const roles = useRoles();
+  const roleApproves =
+    u.role === "admin" ||
+    !!roles.data?.roles.find((r) => r.id === u.role_id)?.permissions.includes("auto_approve");
   const [confirm, { open, close }] = useDisclosure(false);
   const onError = (e: Error) => notifications.show({ color: "red", message: e.message });
   const update = useMutation({
-    mutationFn: (body: Partial<Pick<UserRow, "role" | "auto_approve">>) =>
+    mutationFn: (body: Partial<Pick<UserRow, "role" | "role_id" | "auto_approve">>) =>
       patch(`/api/users/${u.id}`, body),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["users"] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["users"] });
+      qc.invalidateQueries({ queryKey: ["roles"] });
+      if (u.id === me) qc.invalidateQueries({ queryKey: ["auth"] });
+    },
     onError,
   });
   const remove = useMutation({
@@ -76,23 +113,26 @@ function UserRowView({ u, me }: { u: UserRow; me: number }) {
       <Table.Td>
         <Select
           size="xs"
-          w={110}
+          w={150}
           allowDeselect={false}
-          value={u.role}
-          data={[
-            { value: "admin", label: "Admin" },
-            { value: "user", label: "User" },
-          ]}
-          onChange={(v) => v && update.mutate({ role: v as UserRow["role"] })}
+          value={roleValue(u)}
+          data={roleOptions}
+          aria-label={`Role for ${u.name}`}
+          onChange={(v) => v && update.mutate(roleBody(v))}
         />
       </Table.Td>
       <Table.Td>
-        <Switch
-          checked={u.auto_approve || u.role === "admin"}
-          disabled={u.role === "admin"}
-          onChange={(e) => update.mutate({ auto_approve: e.currentTarget.checked })}
-          aria-label="Add their requests without review"
-        />
+        {roleApproves ? (
+          <Text size="sm" c="dimmed">
+            {u.role === "admin" ? "Always" : `Yes, by ${u.role_name}`}
+          </Text>
+        ) : (
+          <Switch
+            checked={u.auto_approve}
+            onChange={(e) => update.mutate({ auto_approve: e.currentTarget.checked })}
+            aria-label="Add their requests without review"
+          />
+        )}
       </Table.Td>
       <Table.Td>
         <Group gap={4}>
@@ -168,6 +208,8 @@ function InviteModal({ opened, onClose }: Readonly<{ opened: boolean; onClose: (
   const qc = useQueryClient();
   const [who, setWho] = useState("");
   const [autoApprove, setAutoApprove] = useState(false);
+  const [role, setRole] = useState("user");
+  const roleOptions = useRoleOptions();
   const friends = useQuery({
     queryKey: ["plex-friends"],
     queryFn: () => api<PlexFriend[]>("/api/users/plex-friends"),
@@ -175,7 +217,7 @@ function InviteModal({ opened, onClose }: Readonly<{ opened: boolean; onClose: (
   });
   const invite = useMutation({
     mutationFn: (body: { plex: string; plex_id?: number }) =>
-      post("/api/users/invite", { ...body, auto_approve: autoApprove }),
+      post("/api/users/invite", { ...body, ...roleBody(role), auto_approve: autoApprove }),
     onSuccess: (_r, body) => {
       notifications.show({ color: "teal", message: `Invited ${body.plex}` });
       setWho("");
@@ -210,11 +252,23 @@ function InviteModal({ opened, onClose }: Readonly<{ opened: boolean; onClose: (
             </Button>
           </Group>
         </form>
-        <Switch
-          label="Add their channel requests without review"
-          checked={autoApprove}
-          onChange={(e) => setAutoApprove(e.currentTarget.checked)}
-        />
+        <Group align="center">
+          <Select
+            label="Role"
+            w={180}
+            allowDeselect={false}
+            value={role}
+            data={roleOptions}
+            onChange={(v) => v && setRole(v)}
+          />
+          <Switch
+            mt={24}
+            label="Add their channel requests without review"
+            checked={autoApprove || role === "admin"}
+            disabled={role === "admin"}
+            onChange={(e) => setAutoApprove(e.currentTarget.checked)}
+          />
+        </Group>
         <Title order={5}>People you share Plex with</Title>
         {friends.isPending ? (
           <Loader size="sm" />
@@ -269,6 +323,7 @@ function InviteModal({ opened, onClose }: Readonly<{ opened: boolean; onClose: (
 
 export function UsersPage() {
   const me = useMe();
+  const roleOptions = useRoleOptions();
   const [inviting, { open: openInvite, close: closeInvite }] = useDisclosure(false);
   const users = useQuery({ queryKey: ["users"], queryFn: () => api<UserRow[]>("/api/users") });
   const plex = useQuery({ queryKey: ["plex"], queryFn: () => api<PlexSettings>("/api/plex") });
@@ -282,8 +337,8 @@ export function UsersPage() {
             {inviteOnly
               ? "YTarr is invite-only: people your Plex server is shared with can sign in once you invite them."
               : "Anyone your Plex server is shared with can sign in with Plex."}{" "}
-            Everyone gets their own recommendations; admins can do everything. Change who can sign
-            in on the{" "}
+            Everyone gets their own recommendations; admins can do everything, and roles let you
+            give others more. Change who can sign in on the{" "}
             <Anchor component={Link} to="/plex" inherit>
               Plex page
             </Anchor>
@@ -321,12 +376,13 @@ export function UsersPage() {
             </Table.Thead>
             <Table.Tbody>
               {(users.data ?? []).map((u) => (
-                <UserRowView key={u.id} u={u} me={me.id} />
+                <UserRowView key={u.id} u={u} me={me.id} roleOptions={roleOptions} />
               ))}
             </Table.Tbody>
           </Table>
         </Table.ScrollContainer>
       )}
+      <RolesSection />
     </Stack>
   );
 }

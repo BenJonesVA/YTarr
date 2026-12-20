@@ -8,20 +8,21 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, model_validator
 from sqlmodel import Session, col, select
 
+from ytarr import permissions
 from ytarr.api.channels import check_backfill
-from ytarr.auth import require_admin, require_user
+from ytarr.auth import require_perm, require_user
 from ytarr.db.models import (
     BackfillMode,
     Channel,
     ChannelRequest,
     Recommendation,
     RequestStatus,
-    Role,
     User,
     utcnow,
 )
 from ytarr.db.session import get_session
 from ytarr.logs import get_logger
+from ytarr.permissions import Perm
 from ytarr.services import activity, notify, poller
 from ytarr.services import channels as channel_svc
 from ytarr.services.youtube_urls import InvalidChannelInput, is_channel_id
@@ -44,7 +45,7 @@ def list_requests(
     s: Session = Depends(get_session),
 ) -> list[dict[str, Any]]:
     q = select(ChannelRequest, User).join(User, col(User.id) == col(ChannelRequest.user_id))
-    if me.role != Role.ADMIN:
+    if Perm.REQUESTS not in permissions.of(s, me):
         q = q.where(ChannelRequest.user_id == me.id)
     if status:
         q = q.where(ChannelRequest.status == status)
@@ -53,7 +54,9 @@ def list_requests(
 
 
 @router.get("/count")
-def pending_count(me: User = Depends(require_admin), s: Session = Depends(get_session)) -> dict:
+def pending_count(
+    me: User = Depends(require_perm(Perm.REQUESTS)), s: Session = Depends(get_session)
+) -> dict:
     n = len(
         s.exec(
             select(ChannelRequest.id).where(ChannelRequest.status == RequestStatus.PENDING)
@@ -135,7 +138,7 @@ async def create_request(
     # SQLite allows one writer, so a pending write in `s` would deadlock it until timeout.
     if s.get(Channel, cid):
         req.status, req.decided_at, req.decided_by = RequestStatus.ADDED, utcnow(), "already added"
-    elif me.auto_approve or me.role == Role.ADMIN:
+    elif Perm.AUTO_APPROVE in permissions.of(s, me):
         try:
             await _add(cid)
         except Throttled as e:
@@ -179,7 +182,7 @@ class Decision(BaseModel):
 async def approve(
     request_id: int,
     body: Decision | None = None,
-    me: User = Depends(require_admin),
+    me: User = Depends(require_perm(Perm.REQUESTS)),
     s: Session = Depends(get_session),
 ) -> dict[str, Any]:
     body = body or Decision()
@@ -213,7 +216,7 @@ async def approve(
 def decline(
     request_id: int,
     body: Decision | None = None,
-    me: User = Depends(require_admin),
+    me: User = Depends(require_perm(Perm.REQUESTS)),
     s: Session = Depends(get_session),
 ) -> dict[str, Any]:
     r = s.get(ChannelRequest, request_id)
@@ -233,11 +236,12 @@ def decline(
 def cancel(
     request_id: int, me: User = Depends(require_user), s: Session = Depends(get_session)
 ) -> dict[str, bool]:
-    """A user withdraws their pending request; admins can remove any request."""
+    """A user withdraws their pending request; reviewers can remove any request."""
     r = s.get(ChannelRequest, request_id)
-    if r is None or (me.role != Role.ADMIN and r.user_id != me.id):
+    reviewer = Perm.REQUESTS in permissions.of(s, me)
+    if r is None or (not reviewer and r.user_id != me.id):
         raise HTTPException(404, NO_SUCH_REQUEST)
-    if me.role != Role.ADMIN and r.status != RequestStatus.PENDING:
+    if not reviewer and r.status != RequestStatus.PENDING:
         raise HTTPException(409, "Only pending requests can be withdrawn")
     s.delete(r)
     s.commit()

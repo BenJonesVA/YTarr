@@ -28,7 +28,7 @@ import dayjs from "dayjs";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { api, type VideoDetail } from "../api";
-import { useMe } from "../auth";
+import { can, useMe } from "../auth";
 import { useVideoAction } from "../components/VideoActions";
 import { channelAvatarUrl, resolution, thumbUrl } from "../components/VideoCard";
 import { duration } from "../format";
@@ -205,7 +205,8 @@ function MoreFrom({ v }: { v: VideoDetail }) {
 export function WatchPage() {
   const { id = "" } = useParams();
   const me = useMe();
-  const admin = me.role === "admin";
+  const admin = me.role === "admin"; // only the Plex owner's place and plays are kept
+  const mayKeep = can(me, "videos") || can(me, "cleanup");
   const action = useVideoAction();
   const detail = useQuery({
     queryKey: ["videos", "detail", id],
@@ -294,7 +295,7 @@ export function WatchPage() {
                 {theater ? "Default view" : "Theater"}
               </Button>
             )}
-            {admin && v.status === "downloaded" && (
+            {mayKeep && v.status === "downloaded" && (
               <Button
                 variant="default"
                 radius="xl"

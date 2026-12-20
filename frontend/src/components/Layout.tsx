@@ -33,7 +33,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext } from "react";
 import { NavLink as RouterLink, Outlet, useLocation } from "react-router";
 import { api, post, type Progress, type QueueState } from "../api";
-import { useMe } from "../auth";
+import { can, useMe } from "../auth";
 import { useLiveEvents } from "../events";
 import { useLeaving } from "../pages/CleanupPage";
 import { useHealth } from "../pages/SystemPage";
@@ -50,20 +50,23 @@ export function Layout() {
   const qc = useQueryClient();
   const me = useMe();
   const admin = me.role === "admin";
+  const seesQueue = can(me, "queue");
+  const reviews = can(me, "requests");
+  const seesCleanup = can(me, "cleanup");
   const queue = useQuery({
     queryKey: ["queue"],
     queryFn: () => api<QueueState>("/api/queue"),
     refetchInterval: 30_000,
-    enabled: admin,
+    enabled: seesQueue,
   });
   const requests = useQuery({
     queryKey: ["requests", "count"],
     queryFn: () => api<{ pending: number }>("/api/requests/count"),
     refetchInterval: 60_000,
-    enabled: admin,
+    enabled: reviews,
   });
   const health = useHealth(admin);
-  const leaving = useLeaving(admin);
+  const leaving = useLeaving(seesCleanup);
   const problems = (health.data ?? []).filter((c) => c.level !== "info");
   const active = Object.keys(progress).length;
   const queued = queue.data?.queued_total ?? 0;
@@ -102,10 +105,43 @@ export function Layout() {
     label: "Requests",
     icon: IconInbox,
     match: exact("/requests"),
-    badge: admin ? requests.data?.pending || null : null,
+    badge: reviews ? requests.data?.pending || null : null,
     badgeColor: "coral",
     badgeVariant: "filled",
   };
+  const downloads: Link[] = [
+    ...(seesQueue
+      ? [
+          {
+            to: "/queue",
+            label: "Queue",
+            icon: IconDownload,
+            match: exact("/queue"),
+            badge: active + queued || null,
+          },
+          { to: "/activity", label: "Activity", icon: IconActivity, match: exact("/activity") },
+        ]
+      : []),
+    ...(seesCleanup
+      ? [
+          {
+            to: "/cleanup",
+            label: "Cleanup",
+            icon: IconHourglass,
+            match: (p: string) => p.startsWith("/cleanup"),
+            badge: leaving.data?.count || null,
+            badgeColor: "yellow",
+          },
+        ]
+      : []),
+  ];
+  const insights: Link[] = can(me, "stats")
+    ? [{ to: "/stats", label: "Stats", icon: IconChartBar, match: exact("/stats") }]
+    : [];
+  const extra: Group[] = [
+    { label: "Downloads", links: downloads },
+    { label: "Insights", links: insights },
+  ].filter((g) => g.links.length);
   const groups: Group[] = admin
     ? [
         {
@@ -118,31 +154,7 @@ export function Layout() {
             requestsLink,
           ],
         },
-        {
-          label: "Downloads",
-          links: [
-            {
-              to: "/queue",
-              label: "Queue",
-              icon: IconDownload,
-              match: exact("/queue"),
-              badge: active + queued || null,
-            },
-            { to: "/activity", label: "Activity", icon: IconActivity, match: exact("/activity") },
-            {
-              to: "/cleanup",
-              label: "Cleanup",
-              icon: IconHourglass,
-              match: (p) => p.startsWith("/cleanup"),
-              badge: leaving.data?.count || null,
-              badgeColor: "yellow",
-            },
-          ],
-        },
-        {
-          label: "Insights",
-          links: [{ to: "/stats", label: "Stats", icon: IconChartBar, match: exact("/stats") }],
-        },
+        ...extra,
         {
           label: "Admin",
           links: [
@@ -166,7 +178,7 @@ export function Layout() {
           ],
         },
       ]
-    : [{ label: "Library", links: [forYou, videos, channels, requestsLink] }];
+    : [{ label: "Library", links: [forYou, videos, channels, requestsLink] }, ...extra];
 
   const logout = async () => {
     await post("/api/auth/logout");
@@ -273,7 +285,7 @@ export function Layout() {
               label={me.name}
               fw={600}
               style={{ borderRadius: 8 }}
-              description={admin ? "Administrator" : "Your profile"}
+              description={admin ? "Administrator" : me.role_id ? me.role_name : "Your profile"}
               leftSection={
                 <Avatar src={me.thumb} size={32} radius="xl" name={me.name} color="initials" />
               }

@@ -1,10 +1,45 @@
 .card {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 12px;
+  min-width: 0;
+}
+
+/* The video link covers the whole card, so clicking anywhere opens it. */
+.main {
   color: inherit;
   text-decoration: none;
-  min-width: 0;
+  outline: none;
+}
+
+.main::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+}
+
+/* Links that stay clickable on top of the card's own link. */
+.above {
+  position: relative;
+  z-index: 3;
+  flex: none;
+}
+
+.channel {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+.channel:hover {
+  color: var(--mantine-color-text);
+  text-decoration: underline;
 }
 
 .thumb {
@@ -24,11 +59,11 @@
 }
 
 .card:hover .thumb img,
-.card:focus-visible .thumb img {
+.card:has(.main:focus-visible) .thumb img {
   transform: scale(1.03);
 }
 
-.card:focus-visible {
+.card:has(.main:focus-visible) {
   outline: 2px solid var(--mantine-color-coral-5);
   outline-offset: 4px;
   border-radius: 12px;

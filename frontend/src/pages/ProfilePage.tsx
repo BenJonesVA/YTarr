@@ -239,13 +239,13 @@ export function ProfilePage() {
         <div>
           <Title order={2}>{p.name}</Title>
           <Group gap={6}>
-            <Badge variant="light">{p.role === "admin" ? "Admin" : "User"}</Badge>
+            <Badge variant="light">{p.role_name}</Badge>
             {p.plex && (
               <Badge variant="light" color="yellow">
                 Plex
               </Badge>
             )}
-            {p.role !== "admin" && p.auto_approve && (
+            {p.role !== "admin" && p.permissions.includes("auto_approve") && (
               <Badge variant="light" color="teal">
                 Requests added automatically
               </Badge>

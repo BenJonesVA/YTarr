@@ -9,10 +9,12 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from pydantic import ValidationError
 from sqlmodel import Session
 
-from ytarr import __version__, scheduler
-from ytarr.auth import require_admin
+from ytarr import __version__, permissions, scheduler
+from ytarr.auth import require_admin, require_perm, require_user
 from ytarr.config import get_env
+from ytarr.db.models import Role, User
 from ytarr.db.session import get_session
+from ytarr.permissions import Perm
 from ytarr.plex import sync as plex_sync
 from ytarr.services import (
     activity,
@@ -141,7 +143,8 @@ def system_health(s: Session = Depends(get_session)) -> list[dict[str, Any]]:
     return health_svc.run_checks(s, scheduler_running=scheduler.scheduler.running)
 
 
-@router.get("/system/jobs", dependencies=auth)
+# The Cleanup page shows when the cleanup job runs next, so its permission can read this too.
+@router.get("/system/jobs", dependencies=[Depends(require_perm(Perm.CLEANUP))])
 def system_jobs() -> list[dict[str, Any]]:
     last = jobs.last_runs()
     out = []
@@ -169,8 +172,19 @@ _RUNNERS = {
 }
 
 
-@router.post("/system/jobs/{job_id}/run", dependencies=auth, status_code=202)
-async def run_job(job_id: str) -> dict[str, bool]:
+@router.post(
+    "/system/jobs/{job_id}/run",
+    dependencies=[Depends(require_perm(Perm.CLEANUP))],
+    status_code=202,
+)
+async def run_job(
+    job_id: str, me: User = Depends(require_user), s: Session = Depends(get_session)
+) -> dict[str, bool]:
+    """Admins run any job; the Cleanup permission runs only the cleanup job."""
+    if me.role != Role.ADMIN and not (
+        job_id == "cleanup" and Perm.CLEANUP in permissions.of(s, me)
+    ):
+        raise HTTPException(403, "You don't have permission to do that")
     if job_id not in _RUNNERS:
         raise HTTPException(404, "No such job")
     if job_id in jobs.running:
