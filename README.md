@@ -5,8 +5,23 @@ new uploads, downloads them with [yt-dlp](https://github.com/yt-dlp/yt-dlp), and
 Plex shows each channel as a TV show: the channel avatar is the poster, one season per year, and
 each video is an episode.
 
-> **Status:** Phase 6 (notifications and stats). See [SPEC.md](SPEC.md) and
+> **Status:** Phase 7 (new look, in-app player and custom roles). See [SPEC.md](SPEC.md) and
 > [docs/DESIGN.md](docs/DESIGN.md).
+
+![The Overview page: videos you're partway through and new uploads from your channels](docs/screenshots/overview.png)
+
+## Screenshots
+
+| | |
+| --- | --- |
+| ![Watch page with the in-app player](docs/screenshots/watch.png) | ![Every downloaded video, with filters](docs/screenshots/videos.png) |
+| **Watch** downloaded videos in the browser, with theater mode and Plex resume | **Videos**: everything you've downloaded, filtered by channel and status |
+| ![Channel cards with thumbnails and unwatched counts](docs/screenshots/channels.png) | ![A channel page with its library and videos not downloaded yet](docs/screenshots/channel.png) |
+| **Channels** with their latest upload and what you haven't watched | **A channel**: what you have, and what's on YouTube but not on your server |
+| ![Cleanup rules running as dry runs](docs/screenshots/cleanup.png) | ![Users and custom roles](docs/screenshots/users.png) |
+| **Cleanup** rules, with a preview of what each would remove | **Users** and **custom roles** |
+| ![System health and scheduled jobs](docs/screenshots/system.png) | <img src="docs/screenshots/phone.png" alt="The Overview on a phone" width="260"> |
+| **System**: health checks, scheduled jobs and yt-dlp | Works on phones too |
 
 ## Features (so far)
 
@@ -27,6 +42,10 @@ each video is an episode.
 - Activity log with filters; a System page with health checks, scheduled jobs (with "Run now"),
   yt-dlp version and disk space
 - Live progress in the web UI
+- An **Overview** of new and part-watched videos, a **Videos** page with everything you've
+  downloaded, and an in-app player with theater mode that resumes where you left off in Plex
+- Each channel's page lists the videos on YouTube that you haven't downloaded, with a
+  **Download** button for each (and **Find older videos** for the whole back catalogue)
 - Cleanup rules, Maintainerr-style: build conditions in the UI (age, days since download,
   duration, size, title, Short/livestream, channel, position in channel, channel size, free disk
   space) with nested all/any groups, and preview what a rule picks before saving it. Matched
@@ -194,6 +213,10 @@ The provider URL contains a secret, because Plex can't log in. **Make a new URL*
   on if you're ever locked out.
 - **Users** see the channel library, their **For you** page and their **Requests**. A request
   waits for an admin unless the admin turns on **auto-approve** for that person (Users page).
+- **Custom roles** (Users page, **New role**) give people more without making them admins. Pick
+  from: requests added automatically, review requests, manage channels, manage videos, queue and
+  activity, cleanup, and stats. The server enforces each one, and the menu shows only what a
+  person may open.
 - Removing someone deletes their requests, recommendations and saved cookies at once.
 
 ## Recommendations
