@@ -1,0 +1,148 @@
+"""Metadata operations, run as ``python -m ytarr.ytdlp_ops`` in a short-lived subprocess.
+
+Running in a fresh process means a yt-dlp update applies on the very next call, with no restart.
+Protocol: one JSON request on stdin, one JSON response on stdout. yt-dlp's own messages go to
+stderr, which the parent only classifies and never logs verbatim (it can contain cookie lines).
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from typing import Any
+
+from ytarr.ytdlp_path import activate
+
+
+class _StderrLogger:
+    def debug(self, msg: str) -> None:
+        if not msg.startswith("[debug] "):
+            self.info(msg)
+
+    def info(self, msg: str) -> None:
+        print(msg, file=sys.stderr)
+
+    def warning(self, msg: str) -> None:
+        print(f"WARNING: {msg}", file=sys.stderr)
+
+    def error(self, msg: str) -> None:
+        print(msg if msg.startswith("ERROR") else f"ERROR: {msg}", file=sys.stderr)
+
+
+def base_opts(req: dict[str, Any]) -> dict[str, Any]:
+    opts: dict[str, Any] = {
+        "quiet": True,
+        "no_warnings": False,
+        "noprogress": True,
+        "logger": _StderrLogger(),
+        "socket_timeout": 30,
+        "extractor_retries": 3,
+        "retry_sleep_functions": {"http": lambda n: 5 * (n + 1)},
+        "sleep_interval_requests": req.get("sleep_requests") or 0,
+    }
+    extractor_args: dict[str, dict[str, list[str]]] = {}
+    if req.get("cookiefile"):
+        opts["cookiefile"] = req["cookiefile"]
+        # Logged-in default clients can be stripped to 360p by YouTube's SABR experiment.
+        extractor_args["youtube"] = {"player_client": ["default", "mweb", "web_safari"]}
+    extractor_args.update(req.get("extractor_args") or {})
+    if extractor_args:
+        opts["extractor_args"] = extractor_args
+    return opts
+
+
+def _thumb(info: dict[str, Any], wanted: str) -> str | None:
+    for t in info.get("thumbnails") or []:
+        if t.get("id") == wanted and t.get("url"):
+            return t["url"]
+    return None
+
+
+def op_version(_req: dict[str, Any]) -> dict[str, Any]:
+    import yt_dlp.version as v
+
+    return {"version": v.__version__, "path": v.__file__}
+
+
+def op_channel_info(req: dict[str, Any]) -> dict[str, Any]:
+    """Resolve any channel/handle/video URL to canonical channel metadata."""
+    import yt_dlp
+
+    url: str = req["url"]
+    with yt_dlp.YoutubeDL(base_opts(req) | {"extract_flat": "in_playlist"}) as ydl:
+        if req.get("is_video"):
+            vinfo = ydl.extract_info(url, download=False, process=False)
+            cid = vinfo.get("channel_id")
+            if not cid:
+                raise RuntimeError("Could not find the channel for that video")
+            url = f"https://www.youtube.com/channel/{cid}"
+        ydl.params["playlist_items"] = "0"
+        info = ydl.extract_info(url, download=False)
+    cid = info.get("channel_id") or info.get("id")
+    handle = info.get("uploader_id")
+    return {
+        "id": cid,
+        "name": info.get("channel") or info.get("uploader") or info.get("title"),
+        "handle": handle if handle and handle.startswith("@") else None,
+        "description": info.get("description") or "",
+        "avatar_url": _thumb(info, "avatar_uncropped"),
+        "banner_url": _thumb(info, "banner_uncropped"),
+    }
+
+
+_NO_TAB = ("does not have a", "This channel has no", "The playlist does not exist")
+
+
+def op_list_tab(req: dict[str, Any]) -> dict[str, Any]:
+    """List one channel tab (videos/shorts/streams), newest first."""
+    import yt_dlp
+    from yt_dlp.utils import DownloadError
+
+    opts = base_opts(req) | {"extract_flat": "in_playlist", "ignoreerrors": False}
+    if req.get("limit"):
+        opts["playlistend"] = int(req["limit"])
+    opts.setdefault("extractor_args", {})["youtubetab"] = {"approximate_date": [""]}
+    url = f"https://www.youtube.com/channel/{req['channel_id']}/{req['tab']}"
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(url, download=False)
+    except DownloadError as e:
+        if any(s in str(e) for s in _NO_TAB):
+            return {"entries": [], "missing_tab": True}
+        raise
+    entries = []
+    for e in info.get("entries") or []:
+        if not e or not e.get("id"):
+            continue
+        entries.append(
+            {
+                "id": e["id"],
+                "title": e.get("title") or "",
+                "timestamp": e.get("timestamp") or e.get("release_timestamp"),
+                "upload_date": e.get("upload_date"),
+                "duration": e.get("duration"),
+                "live_status": e.get("live_status"),
+                "availability": e.get("availability"),
+            }
+        )
+    return {"entries": entries, "missing_tab": False}
+
+
+OPS = {"version": op_version, "channel_info": op_channel_info, "list_tab": op_list_tab}
+
+
+def main() -> int:
+    activate()
+    req = json.loads(sys.stdin.read() or "{}")
+    try:
+        result = OPS[req["op"]](req)
+        out = {"ok": True, "result": result}
+    except Exception as e:  # report every failure as data; the parent classifies it
+        out = {"ok": False, "error": str(e), "type": type(e).__name__}
+    sys.stdout.write(json.dumps(out) + "\n")
+    sys.stdout.flush()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,61 @@
+from __future__ import annotations
+
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from apscheduler.triggers.interval import IntervalTrigger
+
+from ytarr.db.session import session_scope
+from ytarr.services import poller, ytdlp_manager
+from ytarr.services import settings as settings_svc
+
+scheduler = AsyncIOScheduler(
+    job_defaults={"coalesce": True, "max_instances": 1, "misfire_grace_time": 3600}
+)
+
+
+def configure() -> None:
+    """(Re)build jobs from current settings. Called at startup and after settings change."""
+    with session_scope() as s:
+        app = settings_svc.load_settings(s)
+    rss_minutes = app.rss_interval_minutes
+    scheduler.add_job(
+        poller.poll_rss,
+        IntervalTrigger(minutes=rss_minutes, jitter=rss_minutes * 6),  # ±10%
+        id="rss",
+        replace_existing=True,
+    )
+    # Full sync runs hourly but each channel is only listed once per full_sync_hours.
+    scheduler.add_job(
+        poller.full_sync,
+        IntervalTrigger(hours=1, jitter=600),
+        id="full_sync",
+        replace_existing=True,
+    )
+    scheduler.add_job(
+        ytdlp_manager.scheduled_check,
+        IntervalTrigger(hours=24, jitter=1800),
+        id="ytdlp_update",
+        replace_existing=True,
+    )
+
+
+def start() -> None:
+    configure()
+    scheduler.start()
+    # Kick a first pass shortly after boot.
+    from datetime import UTC, datetime, timedelta
+
+    soon = datetime.now(UTC)
+    scheduler.add_job(
+        ytdlp_manager.scheduled_check,
+        "date",
+        run_date=soon + timedelta(seconds=20),
+        id="ytdlp_boot",
+    )
+    scheduler.add_job(
+        poller.full_sync, "date", run_date=soon + timedelta(seconds=60), id="sync_boot"
+    )
+
+
+def shutdown() -> None:
+    if scheduler.running:
+        scheduler.shutdown(wait=False)
