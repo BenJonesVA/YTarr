@@ -19,6 +19,7 @@ import {
   IconDownload,
   IconPin,
   IconPinnedOff,
+  IconTrash,
   IconViewportNarrow,
   IconViewportWide,
 } from "@tabler/icons-react";
@@ -29,7 +30,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { api, type VideoDetail } from "../api";
 import { can, useMe } from "../auth";
-import { useVideoAction } from "../components/VideoActions";
+import { ConfirmDelete, useVideoAction } from "../components/VideoActions";
 import { channelAvatarUrl, resolution, thumbUrl } from "../components/VideoCard";
 import { duration } from "../format";
 import { surfaces } from "../theme";
@@ -217,6 +218,7 @@ export function WatchPage() {
   const v = detail.data;
   const [theater, setTheater] = useLocalStorage({ key: "ytarr-theater", defaultValue: false });
   const toggleTheater = () => setTheater((t) => !t);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   useHotkeys([["t", toggleTheater]]);
   useEffect(() => {
     if (v) document.title = `${v.title} · YTarr`;
@@ -306,6 +308,17 @@ export function WatchPage() {
                 {v.pinned ? "Stop keeping" : "Keep"}
               </Button>
             )}
+            {mayKeep && v.status === "downloaded" && (
+              <Button
+                variant="default"
+                radius="xl"
+                color="red"
+                leftSection={<IconTrash size={16} />}
+                onClick={() => setConfirmDelete(true)}
+              >
+                Delete
+              </Button>
+            )}
             {v.playable && (
               <Button
                 variant="default"
@@ -331,6 +344,16 @@ export function WatchPage() {
             </Button>
           </Group>
         </Group>
+        <ConfirmDelete
+          count={1}
+          size={v.size_bytes ?? 0}
+          opened={confirmDelete}
+          onClose={() => setConfirmDelete(false)}
+          onConfirm={() => {
+            setConfirmDelete(false);
+            action.mutate({ ids: [v.id], action: "delete" });
+          }}
+        />
         <Box
           p={16}
           bg={surfaces.card}
