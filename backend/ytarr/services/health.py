@@ -1,0 +1,122 @@
+"""Health checks shown on the System page (and as a badge in the nav)."""
+
+from __future__ import annotations
+
+import shutil
+from dataclasses import asdict, dataclass
+from datetime import datetime, timedelta
+from typing import Any, Literal
+
+from sqlalchemy import func
+from sqlmodel import Session, select
+
+from ytarr.config import get_env
+from ytarr.db.models import Channel, Video, VideoStatus, utcnow
+from ytarr.services import jobs, library, ytdlp_manager
+from ytarr.services import settings as settings_svc
+from ytarr.services.ytdlp import paused_until
+
+LOW_DISK_WARN = 20 * 1024**3
+
+
+@dataclass
+class Check:
+    level: Literal["error", "warning", "info"]
+    source: str
+    message: str
+    link: str | None = None
+
+
+def run_checks(s: Session, *, scheduler_running: bool) -> list[dict[str, Any]]:
+    app = settings_svc.load_settings(s)
+    env = get_env()
+    out: list[Check] = []
+
+    if not library.media_root_available(app):
+        out.append(
+            Check(
+                "error",
+                "storage",
+                f"The media folder {env.media_dir} is empty or missing. Is the volume mounted?",
+                "/system",
+            )
+        )
+    try:
+        free = shutil.disk_usage(env.media_dir).free
+        if free < 2 * 1024**3:
+            out.append(
+                Check("error", "storage", "Under 2 GB free on the media disk; downloads paused")
+            )
+        elif free < LOW_DISK_WARN:
+            out.append(
+                Check("warning", "storage", f"Only {free / 1e9:.0f} GB free on the media disk")
+            )
+    except OSError:
+        pass
+
+    if until := paused_until():
+        out.append(
+            Check(
+                "warning",
+                "youtube",
+                f"YouTube is throttling this server; downloads resume {until:%Y-%m-%d %H:%M} UTC. "
+                "Uploading cookies can help.",
+                "/settings",
+            )
+        )
+
+    yt = ytdlp_manager.state()
+    if yt.get("last_error"):
+        out.append(Check("warning", "yt-dlp", f"yt-dlp: {yt['last_error']}"))
+    elif (
+        yt.get("latest")
+        and yt.get("installed")
+        and ytdlp_manager.is_newer(yt["latest"], yt["installed"])
+    ):
+        out.append(
+            Check(
+                "warning",
+                "yt-dlp",
+                f"yt-dlp {yt['latest']} is available (running {yt['installed']}). "
+                "Old versions stop working as YouTube changes.",
+            )
+        )
+
+    if not env.disable_scheduler and not scheduler_running:
+        out.append(Check("error", "scheduler", "The background scheduler is not running"))
+    else:
+        rss = jobs.last_runs().get("rss")
+        limit = timedelta(minutes=app.rss_interval_minutes * 3)
+        if rss and utcnow() - datetime.fromisoformat(rss["finished_at"]) > limit:
+            out.append(
+                Check("warning", "scheduler", "New uploads haven't been checked for a while")
+            )
+
+    errors = s.exec(
+        select(func.count()).where(Channel.sync_error != None, Channel.terminated == False)  # noqa: E711, E712
+    ).one()
+    if errors:
+        out.append(
+            Check("warning", "channels", f"{errors} channel(s) failed their last sync", "/?f=error")
+        )
+    gone = s.exec(select(func.count()).where(Channel.terminated == True)).one()  # noqa: E712
+    if gone:
+        out.append(
+            Check("info", "channels", f"{gone} channel(s) no longer exist on YouTube", "/?f=error")
+        )
+    failed = s.exec(select(func.count()).where(Video.status == VideoStatus.FAILED)).one()
+    if failed:
+        out.append(
+            Check("warning", "downloads", f"{failed} download(s) failed", "/queue?tab=failed")
+        )
+    if not env.cookies_path.exists():
+        out.append(
+            Check(
+                "info",
+                "youtube",
+                "No cookies uploaded. Fine for most channels; needed for age-restricted or "
+                "members-only videos, and helps if YouTube starts asking to sign in.",
+                "/settings",
+            )
+        )
+    return [asdict(c) for c in out]

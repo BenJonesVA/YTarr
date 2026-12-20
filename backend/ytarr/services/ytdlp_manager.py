@@ -15,7 +15,7 @@ import httpx
 from ytarr.config import get_env
 from ytarr.db.session import session_scope
 from ytarr.logs import get_logger
-from ytarr.services import activity
+from ytarr.services import activity, jobs
 from ytarr.services import settings as settings_svc
 from ytarr.services.ytdlp import run_op
 from ytarr.ytdlp_path import active_dir, ytdlp_root
@@ -150,6 +150,8 @@ async def scheduled_check() -> None:
     with session_scope() as s:
         auto = settings_svc.load_settings(s).ytdlp_auto_update
     try:
-        await check(update=auto)
+        with jobs.track("ytdlp_update") as run:
+            st = await check(update=auto)
+            run.summary = f"Installed {st.get('installed')}, latest {st.get('latest')}"
     except Exception:
         log.exception("yt-dlp update check failed")

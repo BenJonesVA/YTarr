@@ -5,7 +5,8 @@ import type { Progress } from "./api";
 type ServerEvent =
   | ({ type: "progress" } & Progress)
   | { type: "video"; id: string; status: string | null }
-  | { type: "activity"; level: string; message: string; channel_id: string | null };
+  | { type: "activity"; level: string; message: string; channel_id: string | null }
+  | { type: "job"; id: string; running: boolean };
 
 /** Live download progress from the server-sent event stream; invalidates queries on changes. */
 export function useLiveEvents(): Record<string, Progress> {
@@ -23,6 +24,8 @@ export function useLiveEvents(): Record<string, Progress> {
         qc.invalidateQueries({ queryKey: ["channels"] });
         qc.invalidateQueries({ queryKey: ["videos"] });
         qc.invalidateQueries({ queryKey: ["activity"] });
+        qc.invalidateQueries({ queryKey: ["jobs"] });
+        qc.invalidateQueries({ queryKey: ["health"] });
       }, 400);
     };
     es.onmessage = (msg) => {

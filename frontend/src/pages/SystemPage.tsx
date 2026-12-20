@@ -1,0 +1,288 @@
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  Group,
+  Loader,
+  Progress,
+  Stack,
+  Table,
+  Text,
+  Title,
+  Tooltip,
+} from "@mantine/core";
+import { notifications } from "@mantine/notifications";
+import {
+  IconAlertCircle,
+  IconAlertTriangle,
+  IconCircleCheck,
+  IconInfoCircle,
+  IconPlayerPlay,
+  IconRefresh,
+} from "@tabler/icons-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import dayjs from "dayjs";
+import type { ReactNode } from "react";
+import { Link } from "react-router";
+import { api, post, type HealthCheck, type JobInfo, type SystemInfo } from "../api";
+import { ago, bytes } from "../format";
+
+function Section({
+  title,
+  children,
+  right,
+}: {
+  title: string;
+  children: ReactNode;
+  right?: ReactNode;
+}) {
+  return (
+    <Card withBorder padding="lg">
+      <Group justify="space-between" mb="md">
+        <Title order={4}>{title}</Title>
+        {right}
+      </Group>
+      <Stack>{children}</Stack>
+    </Card>
+  );
+}
+
+const icon = {
+  error: <IconAlertCircle size={18} />,
+  warning: <IconAlertTriangle size={18} />,
+  info: <IconInfoCircle size={18} />,
+};
+const color = { error: "red", warning: "orange", info: "blue" } as const;
+
+export const useHealth = () =>
+  useQuery({
+    queryKey: ["health"],
+    queryFn: () => api<HealthCheck[]>("/api/system/health"),
+    refetchInterval: 60_000,
+  });
+
+function Health() {
+  const health = useHealth();
+  if (!health.data) return <Loader />;
+  return (
+    <Section title="Health">
+      {health.data.length === 0 ? (
+        <Group gap="xs">
+          <IconCircleCheck color="var(--mantine-color-teal-5)" />
+          <Text size="sm">Everything looks good.</Text>
+        </Group>
+      ) : (
+        health.data.map((c) => (
+          <Alert key={c.message} color={color[c.level]} icon={icon[c.level]} p="xs">
+            <Group justify="space-between" wrap="nowrap">
+              <Text size="sm">{c.message}</Text>
+              {c.link && (
+                <Button
+                  size="compact-xs"
+                  variant="subtle"
+                  component={Link}
+                  to={c.link}
+                  style={{ flexShrink: 0 }}
+                >
+                  View
+                </Button>
+              )}
+            </Group>
+          </Alert>
+        ))
+      )}
+    </Section>
+  );
+}
+
+function Jobs() {
+  const qc = useQueryClient();
+  const jobs = useQuery({
+    queryKey: ["jobs"],
+    queryFn: () => api<JobInfo[]>("/api/system/jobs"),
+    refetchInterval: (q) => (q.state.data?.some((j) => j.running) ? 3_000 : 30_000),
+  });
+  const run = useMutation({
+    mutationFn: (id: string) => post(`/api/system/jobs/${id}/run`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["jobs"] }),
+    onError: (e) => notifications.show({ color: "red", message: (e as Error).message }),
+  });
+  return (
+    <Section title="Scheduled jobs">
+      <Table.ScrollContainer minWidth={640}>
+        <Table verticalSpacing="xs">
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>Job</Table.Th>
+              <Table.Th>Last run</Table.Th>
+              <Table.Th>Next run</Table.Th>
+              <Table.Th />
+            </Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {jobs.data?.map((j) => (
+              <Table.Tr key={j.id}>
+                <Table.Td>
+                  <Text size="sm">{j.name}</Text>
+                </Table.Td>
+                <Table.Td>
+                  {j.running ? (
+                    <Badge variant="light" leftSection={<Loader size={10} />}>
+                      running
+                    </Badge>
+                  ) : j.last ? (
+                    <Tooltip label={dayjs(j.last.finished_at).format("YYYY-MM-DD HH:mm:ss")}>
+                      <div>
+                        <Text size="sm" c={j.last.ok ? undefined : "red"}>
+                          {ago(j.last.finished_at)} · {j.last.seconds}s
+                        </Text>
+                        <Text size="xs" c={j.last.ok ? "dimmed" : "red"} lineClamp={1}>
+                          {j.last.error ?? j.last.summary}
+                        </Text>
+                      </div>
+                    </Tooltip>
+                  ) : (
+                    <Text size="sm" c="dimmed">
+                      not since restart
+                    </Text>
+                  )}
+                </Table.Td>
+                <Table.Td>
+                  <Text size="sm" c="dimmed">
+                    {j.next_run ? dayjs(j.next_run).fromNow() : "—"}
+                  </Text>
+                </Table.Td>
+                <Table.Td w={110}>
+                  <Button
+                    size="xs"
+                    variant="light"
+                    leftSection={<IconPlayerPlay size={12} />}
+                    disabled={j.running}
+                    loading={run.isPending && run.variables === j.id}
+                    onClick={() => run.mutate(j.id)}
+                  >
+                    Run now
+                  </Button>
+                </Table.Td>
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      </Table.ScrollContainer>
+      <Text size="xs" c="dimmed">
+        "Full channel sync" from here lists every channel now, not just the ones that are due.
+      </Text>
+    </Section>
+  );
+}
+
+function YtdlpAndStorage() {
+  const qc = useQueryClient();
+  const sys = useQuery({
+    queryKey: ["system"],
+    queryFn: () => api<SystemInfo>("/api/system"),
+    refetchInterval: (q) => (q.state.data?.ytdlp.updating ? 2_000 : 30_000),
+  });
+  const update = useMutation({
+    mutationFn: (install: boolean) =>
+      post<SystemInfo["ytdlp"]>(`/api/system/ytdlp/check?update=${install}`),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["system"] });
+      qc.invalidateQueries({ queryKey: ["health"] });
+    },
+    onError: (e) => notifications.show({ color: "red", message: (e as Error).message }),
+  });
+  if (!sys.data) return <Loader />;
+  const { ytdlp, disk } = sys.data;
+  const outdated = ytdlp.latest && ytdlp.installed && ytdlp.latest !== ytdlp.installed;
+  return (
+    <>
+      <Section title="yt-dlp">
+        <Group justify="space-between">
+          <div>
+            <Text fw={500}>
+              {ytdlp.installed ?? "…"}{" "}
+              {outdated ? (
+                <Badge color="orange" ml={6}>
+                  {ytdlp.latest} available
+                </Badge>
+              ) : ytdlp.latest ? (
+                <Badge color="teal" variant="light" ml={6}>
+                  up to date
+                </Badge>
+              ) : null}
+            </Text>
+            <Text size="xs" c="dimmed">
+              {ytdlp.source === "updated" ? "Self-updated copy" : "Copy bundled with the image"} ·
+              last checked {ago(ytdlp.last_check)}
+              {ytdlp.updated_at ? ` · updated ${ago(ytdlp.updated_at)}` : ""}
+            </Text>
+            {ytdlp.last_error && (
+              <Text size="xs" c="red">
+                {ytdlp.last_error}
+              </Text>
+            )}
+          </div>
+          <Group>
+            <Button
+              variant="default"
+              onClick={() => update.mutate(false)}
+              loading={update.isPending && update.variables === false}
+            >
+              Check
+            </Button>
+            <Button
+              leftSection={<IconRefresh size={16} />}
+              loading={ytdlp.updating}
+              onClick={() => update.mutate(true)}
+            >
+              Update now
+            </Button>
+          </Group>
+        </Group>
+        <Text size="xs" c="dimmed">
+          YouTube changes often and old yt-dlp versions stop working. YTarr checks daily and, if
+          auto-update is on in Settings, installs new versions without a restart.
+        </Text>
+      </Section>
+      <Section title="Storage">
+        {disk ? (
+          <div>
+            <Group justify="space-between" mb={4}>
+              <Text size="sm">Media disk ({sys.data.media_dir})</Text>
+              <Text size="sm" c="dimmed">
+                {bytes(disk.free)} free of {bytes(disk.total)}
+              </Text>
+            </Group>
+            <Progress
+              value={(disk.used / disk.total) * 100}
+              color={disk.free < 20e9 ? "red" : "blue"}
+            />
+          </div>
+        ) : (
+          <Text size="sm" c="red">
+            Can't read the media disk.
+          </Text>
+        )}
+        <Text size="sm">
+          Library folder: <code>{sys.data.library_dir}</code>
+        </Text>
+      </Section>
+      <Text size="xs" c="dimmed" ta="center">
+        YTarr {sys.data.version}
+      </Text>
+    </>
+  );
+}
+
+export function SystemPage() {
+  return (
+    <Stack maw={900}>
+      <Title order={2}>System</Title>
+      <Health />
+      <Jobs />
+      <YtdlpAndStorage />
+    </Stack>
+  );
+}

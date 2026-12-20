@@ -13,8 +13,8 @@ import {
 } from "@mantine/core";
 import { IconAlertTriangle } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router";
-import { api, post, type ActivityEvent, type Progress, type QueueState, type Video } from "../api";
+import { Link, useSearchParams } from "react-router";
+import { api, post, type Progress, type QueueState, type Video } from "../api";
 import { useLiveProgress } from "../components/Layout";
 import { ago, bytes, date, eta } from "../format";
 
@@ -67,12 +67,7 @@ function VideoTable({ rows, when }: { rows: Video[]; when: "queued" | "failed" |
                 <Text size="sm" lineClamp={1}>
                   {v.title}
                 </Text>
-                <Text
-                  size="xs"
-                  c="dimmed"
-                  component={Link}
-                  to={`/channels/${v.channel_id}`}
-                >
+                <Text size="xs" c="dimmed" component={Link} to={`/channels/${v.channel_id}`}>
                   {v.channel_name}
                 </Text>
               </Table.Td>
@@ -82,7 +77,9 @@ function VideoTable({ rows, when }: { rows: Video[]; when: "queued" | "failed" |
                 </Text>
               </Table.Td>
               <Table.Td>
-                {when === "queued" && v.next_attempt_at && new Date(v.next_attempt_at) > new Date() ? (
+                {when === "queued" &&
+                v.next_attempt_at &&
+                new Date(v.next_attempt_at) > new Date() ? (
                   <Text size="xs" c="dimmed">
                     retry {ago(v.next_attempt_at)}
                     {v.error ? ` · ${v.error}` : ""}
@@ -112,8 +109,6 @@ function VideoTable({ rows, when }: { rows: Video[]; when: "queued" | "failed" |
   );
 }
 
-const levelColor = { info: "gray", warning: "orange", error: "red" } as const;
-
 export function QueuePage() {
   const live = useLiveProgress();
   const qc = useQueryClient();
@@ -122,10 +117,7 @@ export function QueuePage() {
     queryFn: () => api<QueueState>("/api/queue"),
     refetchInterval: 15_000,
   });
-  const activity = useQuery({
-    queryKey: ["activity"],
-    queryFn: () => api<ActivityEvent[]>("/api/activity?limit=100"),
-  });
+  const [params, setParams] = useSearchParams();
   const retryAll = useMutation({
     mutationFn: () => post("/api/queue/retry-failed"),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["queue"] }),
@@ -145,7 +137,12 @@ export function QueuePage() {
           <Group justify="space-between">
             <Text size="sm">{q.paused_reason}</Text>
             {q.throttled_until && (
-              <Button size="xs" variant="white" color="orange" onClick={() => clearThrottle.mutate()}>
+              <Button
+                size="xs"
+                variant="white"
+                color="orange"
+                onClick={() => clearThrottle.mutate()}
+              >
                 Resume now
               </Button>
             )}
@@ -157,7 +154,11 @@ export function QueuePage() {
       ) : (
         <Text c="dimmed">Nothing downloading right now.</Text>
       )}
-      <Tabs defaultValue="queued" keepMounted={false}>
+      <Tabs
+        value={params.get("tab") ?? "queued"}
+        onChange={(t) => setParams(t && t !== "queued" ? { tab: t } : {}, { replace: true })}
+        keepMounted={false}
+      >
         <Tabs.List>
           <Tabs.Tab
             value="queued"
@@ -182,7 +183,6 @@ export function QueuePage() {
             Failed
           </Tabs.Tab>
           <Tabs.Tab value="recent">Recently downloaded</Tabs.Tab>
-          <Tabs.Tab value="activity">Activity</Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="queued" pt="sm">
           <VideoTable rows={q?.queued ?? []} when="queued" />
@@ -197,23 +197,6 @@ export function QueuePage() {
         </Tabs.Panel>
         <Tabs.Panel value="recent" pt="sm">
           <VideoTable rows={q?.recent ?? []} when="recent" />
-        </Tabs.Panel>
-        <Tabs.Panel value="activity" pt="sm">
-          <Stack gap={4}>
-            {activity.data?.map((e) => (
-              <Group key={e.id} gap="xs" wrap="nowrap" align="flex-start">
-                <Text size="xs" c="dimmed" w={90} style={{ flexShrink: 0 }}>
-                  {ago(e.ts)}
-                </Text>
-                <Badge size="xs" color={levelColor[e.level]} variant="light" w={70}>
-                  {e.kind}
-                </Badge>
-                <Text size="sm" c={e.level === "error" ? "red" : undefined}>
-                  {e.message}
-                </Text>
-              </Group>
-            ))}
-          </Stack>
         </Tabs.Panel>
       </Tabs>
     </Stack>

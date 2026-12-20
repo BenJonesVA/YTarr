@@ -7,7 +7,6 @@ import {
   Group,
   Loader,
   NumberInput,
-  Progress,
   Select,
   SimpleGrid,
   Stack,
@@ -17,11 +16,10 @@ import {
   Title,
 } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
-import { IconCookie, IconRefresh } from "@tabler/icons-react";
+import { IconCookie } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
-import { api, del, post, put, type Settings, type SystemInfo } from "../api";
-import { ago, bytes } from "../format";
+import { api, del, put, type Settings } from "../api";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -31,81 +29,6 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
       </Title>
       <Stack>{children}</Stack>
     </Card>
-  );
-}
-
-function SystemCard() {
-  const qc = useQueryClient();
-  const sys = useQuery({
-    queryKey: ["system"],
-    queryFn: () => api<SystemInfo>("/api/system"),
-    refetchInterval: (q) => (q.state.data?.ytdlp.updating ? 2_000 : 30_000),
-  });
-  const update = useMutation({
-    mutationFn: (install: boolean) => post<SystemInfo["ytdlp"]>(`/api/system/ytdlp/check?update=${install}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["system"] }),
-    onError: (e) => notifications.show({ color: "red", message: (e as Error).message }),
-  });
-  if (!sys.data) return <Loader />;
-  const { ytdlp, disk } = sys.data;
-  const outdated = ytdlp.latest && ytdlp.installed && ytdlp.latest !== ytdlp.installed;
-  return (
-    <Section title="System">
-      <Group justify="space-between">
-        <div>
-          <Text fw={500}>
-            yt-dlp {ytdlp.installed ?? "…"}{" "}
-            {outdated ? (
-              <Badge color="orange" ml={6}>
-                {ytdlp.latest} available
-              </Badge>
-            ) : ytdlp.latest ? (
-              <Badge color="teal" variant="light" ml={6}>
-                up to date
-              </Badge>
-            ) : null}
-          </Text>
-          <Text size="xs" c="dimmed">
-            {ytdlp.source === "updated" ? "Self-updated copy" : "Copy bundled with the image"} · last
-            checked {ago(ytdlp.last_check)}
-          </Text>
-          {ytdlp.last_error && (
-            <Text size="xs" c="red">
-              {ytdlp.last_error}
-            </Text>
-          )}
-        </div>
-        <Group>
-          <Button variant="default" onClick={() => update.mutate(false)} loading={update.isPending}>
-            Check
-          </Button>
-          <Button
-            leftSection={<IconRefresh size={16} />}
-            loading={ytdlp.updating}
-            onClick={() => update.mutate(true)}
-          >
-            Update now
-          </Button>
-        </Group>
-      </Group>
-      {disk && (
-        <div>
-          <Group justify="space-between" mb={4}>
-            <Text size="sm">Media disk ({sys.data.media_dir})</Text>
-            <Text size="sm" c="dimmed">
-              {bytes(disk.free)} free of {bytes(disk.total)}
-            </Text>
-          </Group>
-          <Progress value={(disk.used / disk.total) * 100} color={disk.free < 20e9 ? "red" : "blue"} />
-        </div>
-      )}
-      {!sys.data.media_available && (
-        <Alert color="red">The media folder looks empty or unmounted. Check your volume mapping.</Alert>
-      )}
-      <Text size="xs" c="dimmed">
-        YTarr {sys.data.version} · library folder {sys.data.library_dir}
-      </Text>
-    </Section>
   );
 }
 
@@ -157,7 +80,10 @@ function CookiesCard({ present }: { present: boolean }) {
 
 export function SettingsPage() {
   const qc = useQueryClient();
-  const settings = useQuery({ queryKey: ["settings"], queryFn: () => api<Settings>("/api/settings") });
+  const settings = useQuery({
+    queryKey: ["settings"],
+    queryFn: () => api<Settings>("/api/settings"),
+  });
   const [form, setForm] = useState<Settings | null>(null);
   useEffect(() => {
     if (settings.data) setForm(settings.data);
@@ -310,7 +236,6 @@ export function SettingsPage() {
       </Section>
 
       <CookiesCard present={settings.data?.cookies_present ?? false} />
-      <SystemCard />
     </Stack>
   );
 }

@@ -1,39 +1,21 @@
-import {
-  Alert,
-  Button,
-  Group,
-  Modal,
-  NumberInput,
-  SegmentedControl,
-  Stack,
-  Text,
-  TextInput,
-} from "@mantine/core";
+import { Alert, Button, Group, Modal, Stack, TextInput } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
-import { post, type BackfillMode, type Channel } from "../api";
-
-const BACKFILL_HELP: Record<BackfillMode, string> = {
-  none: "Only download videos uploaded from now on.",
-  last_n: "Also download this many of the channel's most recent existing videos.",
-  since: "Also download existing videos uploaded on or after this date.",
-  all: "Download the channel's entire back catalogue. Can be a lot of disk space.",
-};
+import { post, type Channel } from "../api";
+import { BackfillPicker, backfillValue, type Backfill } from "./BackfillPicker";
 
 export function AddChannelModal({ opened, onClose }: { opened: boolean; onClose: () => void }) {
   const qc = useQueryClient();
   const [url, setUrl] = useState("");
-  const [mode, setMode] = useState<BackfillMode>("last_n");
-  const [count, setCount] = useState<number | string>(5);
-  const [since, setSince] = useState("");
+  const [backfill, setBackfill] = useState<Backfill>({ mode: "last_n", count: 5, since: "" });
 
   const add = useMutation({
     mutationFn: () =>
       post<Channel>("/api/channels", {
         url,
-        backfill_mode: mode,
-        backfill_value: mode === "last_n" ? String(count) : mode === "since" ? since : null,
+        backfill_mode: backfill.mode,
+        backfill_value: backfillValue(backfill),
       }),
     onSuccess: (ch) => {
       notifications.show({
@@ -64,37 +46,7 @@ export function AddChannelModal({ opened, onClose }: { opened: boolean; onClose:
             required
             data-autofocus
           />
-          <div>
-            <Text size="sm" fw={500} mb={4}>
-              Existing videos
-            </Text>
-            <SegmentedControl
-              fullWidth
-              value={mode}
-              onChange={(v) => setMode(v as BackfillMode)}
-              data={[
-                { value: "none", label: "None" },
-                { value: "last_n", label: "Latest N" },
-                { value: "since", label: "Since date" },
-                { value: "all", label: "All" },
-              ]}
-            />
-            <Text size="xs" c="dimmed" mt={6}>
-              {BACKFILL_HELP[mode]}
-            </Text>
-          </div>
-          {mode === "last_n" && (
-            <NumberInput label="How many" min={1} max={5000} value={count} onChange={setCount} />
-          )}
-          {mode === "since" && (
-            <TextInput
-              type="date"
-              label="Uploaded on or after"
-              value={since}
-              onChange={(e) => setSince(e.currentTarget.value)}
-              required
-            />
-          )}
+          <BackfillPicker value={backfill} onChange={setBackfill} />
           {add.error && <Alert color="red">{(add.error as Error).message}</Alert>}
           <Group justify="flex-end">
             <Button variant="default" onClick={onClose}>

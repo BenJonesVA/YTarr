@@ -5,7 +5,7 @@ new uploads, downloads them with [yt-dlp](https://github.com/yt-dlp/yt-dlp), and
 Plex shows each channel as a TV show: the channel avatar is the poster, one season per year, and
 each video is an episode.
 
-> **Status:** Phase 1 (downloader core). Cleanup rules and Plex integration are coming; see
+> **Status:** Phase 2 (full UI). Cleanup rules and Plex integration are coming; see
 > [SPEC.md](SPEC.md) and [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Features (so far)
@@ -18,6 +18,14 @@ each video is an episode.
   traffic instead of hammering it.
 - yt-dlp updates itself daily (or on demand) without restarting the container
 - Optional cookies file for age-restricted or members-only videos
+- Per-channel overrides of the global defaults: quality, container, Shorts, livestreams, title
+  filters, backfill, paused. After a change YTarr previews what it would mean for videos it has
+  already found (queue these, unqueue those) and applies it only if you confirm.
+- Per-video actions, one at a time or in bulk: download now, re-download (the old file stays
+  until the new one lands), delete the file, ignore
+- Import your YouTube subscriptions from a Google Takeout `subscriptions.csv`
+- Activity log with filters; a System page with health checks, scheduled jobs (with "Run now"),
+  yt-dlp version and disk space
 - Live progress in the web UI; single admin login
 
 ## Install (Docker)

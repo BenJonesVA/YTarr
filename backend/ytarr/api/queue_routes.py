@@ -5,8 +5,9 @@ import json
 from collections.abc import AsyncIterator
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlmodel import Session, select
 
@@ -14,7 +15,7 @@ from ytarr.api.channels import video_dto
 from ytarr.auth import require_user
 from ytarr.db.models import ActivityEvent, Channel, Video, VideoStatus
 from ytarr.db.session import get_session
-from ytarr.services import activity, hub
+from ytarr.services import activity, hub, videos
 from ytarr.services.queue import queue
 from ytarr.services.ytdlp import paused_until
 
@@ -58,14 +59,26 @@ def get_queue(s: Session = Depends(get_session)) -> dict[str, Any]:
 
 
 @router.get("/activity")
-def get_activity(limit: int = 100, s: Session = Depends(get_session)) -> list[ActivityEvent]:
-    return list(
-        s.exec(
-            select(ActivityEvent)
-            .order_by(ActivityEvent.id.desc())  # type: ignore[union-attr]
-            .limit(min(limit, 500))
-        ).all()
-    )
+def get_activity(
+    limit: int = Query(100, ge=1, le=500),
+    before: int | None = Query(None, description="only events with a smaller id (paging)"),
+    level: str | None = Query(None, pattern="^(info|warning|error)$"),
+    kind: str | None = Query(None, max_length=40),
+    channel_id: str | None = Query(None, max_length=40),
+    s: Session = Depends(get_session),
+) -> list[ActivityEvent]:
+    q = select(ActivityEvent)
+    if before is not None:
+        q = q.where(ActivityEvent.id < before)  # type: ignore[operator]
+    if level == "warning":  # "warnings" means warnings and worse
+        q = q.where(ActivityEvent.level.in_(["warning", "error"]))  # type: ignore[attr-defined]
+    elif level == "error":
+        q = q.where(ActivityEvent.level == "error")
+    if kind:
+        q = q.where(ActivityEvent.kind == kind)
+    if channel_id:
+        q = q.where(ActivityEvent.channel_id == channel_id)
+    return list(s.exec(q.order_by(ActivityEvent.id.desc()).limit(limit)).all())  # type: ignore[union-attr]
 
 
 def _video(s: Session, video_id: str) -> Video:
@@ -75,33 +88,50 @@ def _video(s: Session, video_id: str) -> Video:
     return v
 
 
-@router.post("/videos/{video_id}/download")
-def download_now(video_id: str, s: Session = Depends(get_session)) -> dict[str, Any]:
-    """Queue (or re-queue) a video at the front: works for skipped, failed, ignored, deleted."""
-    v = _video(s, video_id)
-    if v.status in (VideoStatus.DOWNLOADING, VideoStatus.DOWNLOADED):
-        raise HTTPException(409, f"Video is already {v.status.value}")
-    v.status, v.priority, v.attempts = VideoStatus.QUEUED, 10, 0
-    v.next_attempt_at, v.error, v.skip_reason, v.removed_reason = None, None, None, None
-    s.add(v)
-    activity.record(
-        s, "queue", f"Queued manually: {v.title}", channel_id=v.channel_id, video_id=v.id
-    )
-    s.commit()
-    queue.wake()
-    return video_dto(v)
+class Bulk(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=1000)
+    action: videos.Action
 
 
-@router.post("/videos/{video_id}/ignore")
-def ignore(video_id: str, s: Session = Depends(get_session)) -> dict[str, Any]:
-    v = _video(s, video_id)
-    if v.status == VideoStatus.DOWNLOADED:
-        raise HTTPException(409, "Delete the downloaded file instead")
-    v.status, v.next_attempt_at = VideoStatus.IGNORED, None
-    s.add(v)
+@router.post("/videos/bulk")
+def bulk(body: Bulk, s: Session = Depends(get_session)) -> dict[str, Any]:
+    """Apply one action to many videos; ones it doesn't apply to are reported, not errors."""
+    done, freed = 0, 0
+    skipped: list[dict[str, str]] = []
+    for vid in dict.fromkeys(body.ids):
+        v = s.get(Video, vid)
+        if v is None:
+            skipped.append({"id": vid, "reason": "not found"})
+            continue
+        try:
+            freed += videos.apply(s, v, body.action, log=False)
+            done += 1
+        except videos.NotAllowed as e:
+            skipped.append({"id": vid, "reason": str(e)})
+    if done:
+        verb = {
+            videos.Action.DOWNLOAD: "Queued",
+            videos.Action.REDOWNLOAD: "Queued for re-download",
+            videos.Action.DELETE: "Deleted files of",
+            videos.Action.IGNORE: "Ignored",
+        }[body.action]
+        extra = f" ({freed / 1e9:.1f} GB freed)" if body.action == videos.Action.DELETE else ""
+        activity.record(s, "video", f"{verb} {done} video(s){extra}")
     s.commit()
-    queue.cancel(video_id)
-    return video_dto(v)
+    return {"done": done, "skipped": skipped, "freed_bytes": freed}
+
+
+@router.post("/videos/{video_id}/{action}")
+def video_action(
+    video_id: str, action: videos.Action, s: Session = Depends(get_session)
+) -> dict[str, Any]:
+    v = _video(s, video_id)
+    try:
+        freed = videos.apply(s, v, action)
+    except videos.NotAllowed as e:
+        raise HTTPException(409, str(e)) from e
+    s.commit()
+    return video_dto(v) | {"freed_bytes": freed}
 
 
 @router.post("/queue/retry-failed")
