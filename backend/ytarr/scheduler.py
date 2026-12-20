@@ -6,6 +6,8 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.interval import IntervalTrigger
 
 from ytarr.db.session import session_scope
+from ytarr.plex import config as plex_config
+from ytarr.plex import sync as plex_sync
 from ytarr.services import cleanup, jobs, poller, ytdlp_manager
 from ytarr.services import settings as settings_svc
 
@@ -18,6 +20,7 @@ def configure() -> None:
     """(Re)build jobs from current settings. Called at startup and after settings change."""
     with session_scope() as s:
         app = settings_svc.load_settings(s)
+        plex = plex_config.load(s)
     rss_minutes = app.rss_interval_minutes
     scheduler.add_job(
         poller.poll_rss,
@@ -46,6 +49,21 @@ def configure() -> None:
         id="cleanup",
         replace_existing=True,
     )
+
+    # Scans and collection updates are batched: changes are noted, then sent every few seconds.
+    scheduler.add_job(
+        plex_sync.flush, IntervalTrigger(seconds=15), id="plex_flush", replace_existing=True
+    )
+    if plex.configured:
+        scheduler.add_job(
+            plex_sync.scheduled_sync,
+            IntervalTrigger(minutes=plex.sync_minutes, jitter=60),
+            id="plex_sync",
+            replace_existing=True,
+            next_run_time=datetime.now(UTC) + timedelta(seconds=30),
+        )
+    elif scheduler.get_job("plex_sync"):
+        scheduler.remove_job("plex_sync")
 
 
 def _cleanup_start(hours: int) -> datetime:

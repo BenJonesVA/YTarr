@@ -32,6 +32,16 @@ const DEFAULT_VALUE: Record<string, RuleCond["value"]> = {
 };
 const DEFAULT_OP: Record<string, string> = { disk_free_gb: "lt", duration_min: "lt" };
 
+function groupProps(catalog: RuleCatalog) {
+  const groups = new Map<string, { value: string; label: string }[]>();
+  for (const p of catalog.properties) {
+    const g = groups.get(p.group) ?? [];
+    g.push({ value: p.id, label: p.label });
+    groups.set(p.group, g);
+  }
+  return [...groups].map(([group, items]) => ({ group, items }));
+}
+
 export function newCond(catalog: RuleCatalog, prop = "age_days"): RuleCond {
   const p = catalog.properties.find((x) => x.id === prop) ?? catalog.properties[0];
   const ops = Object.keys(catalog.operators[p.type]);
@@ -155,7 +165,7 @@ function CondRow({
         aria-label="Property"
         w={200}
         allowDeselect={false}
-        data={catalog.properties.map((p) => ({ value: p.id, label: p.label }))}
+        data={groupProps(catalog)}
         value={cond.prop}
         onChange={(v) => {
           if (!v || v === cond.prop) return;

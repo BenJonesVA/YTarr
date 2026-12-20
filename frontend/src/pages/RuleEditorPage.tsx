@@ -80,6 +80,11 @@ const TEMPLATES: { name: string; description: string; conditions: RuleNode }[] =
     description: "Livestream recordings older than 30 days.",
     conditions: all(c("is_live", "is", true), c("age_days", "gt", 30)),
   },
+  {
+    name: "Watched in Plex a week ago",
+    description: "Needs Plex connected. Videos you finished more than 7 days ago.",
+    conditions: all(c("plex_watched", "is", true), c("plex_watched_days", "gt", 7)),
+  },
 ];
 
 const BLANK: RuleInput = {

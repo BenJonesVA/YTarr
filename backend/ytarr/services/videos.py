@@ -7,6 +7,7 @@ from enum import StrEnum
 from sqlmodel import Session
 
 from ytarr.db.models import Video, VideoStatus
+from ytarr.plex import changes as plex_changes
 from ytarr.services import activity, library
 from ytarr.services.queue import queue
 
@@ -76,6 +77,8 @@ def apply(s: Session, v: Video, action: Action, *, log: bool = True) -> int:
         queue.cancel(v.id)
         v.status, v.next_attempt_at = VideoStatus.IGNORED, None
         msg = f"Ignored {v.title}"
+    if action in (Action.PIN, Action.DELETE):
+        plex_changes.leaving_changed()  # either can take a video off "Leaving soon"
     s.add(v)
     if log:
         activity.record(s, "video", msg, channel_id=v.channel_id, video_id=v.id)

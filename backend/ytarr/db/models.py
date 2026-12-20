@@ -133,6 +133,11 @@ class Video(SQLModel, table=True):
     leaving_rule_id: int | None = None  # the rule group that marked it (no FK: rules can go)
     removed_reason: str | None = None
 
+    # Plex (phase 4): the owner's watch state, from the last sync. None = not seen in Plex.
+    plex_rating_key: str | None = None
+    plex_views: int | None = None
+    plex_last_viewed_at: datetime | None = Field(default=None, sa_type=UTCDateTime)
+
 
 class RuleGroup(SQLModel, table=True):
     """A cleanup rule: conditions picking downloaded videos to delete after a grace period."""

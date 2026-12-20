@@ -28,6 +28,7 @@ import {
   IconBrandYoutube,
   IconDots,
   IconDownload,
+  IconEye,
   IconEyeOff,
   IconPin,
   IconPinned,
@@ -129,6 +130,32 @@ function VideoRow({
                   style={{ marginLeft: 6, verticalAlign: "middle" }}
                   color="var(--mantine-color-yellow-5)"
                 />
+              </Tooltip>
+            )}
+            {v.plex_views !== null && v.status === "downloaded" && (
+              <Tooltip
+                label={
+                  v.plex_views
+                    ? `Watched in Plex${v.plex_views > 1 ? ` ${v.plex_views} times` : ""}` +
+                      (v.plex_last_viewed_at
+                        ? `, last ${dayjs(v.plex_last_viewed_at).fromNow()}`
+                        : "")
+                    : "In Plex, not watched yet"
+                }
+              >
+                {v.plex_views ? (
+                  <IconEye
+                    size={14}
+                    style={{ marginLeft: 6, verticalAlign: "middle" }}
+                    color="var(--mantine-color-teal-5)"
+                  />
+                ) : (
+                  <IconEyeOff
+                    size={14}
+                    style={{ marginLeft: 6, verticalAlign: "middle" }}
+                    color="var(--mantine-color-dimmed)"
+                  />
+                )}
               </Tooltip>
             )}
             {v.leaving_at && (

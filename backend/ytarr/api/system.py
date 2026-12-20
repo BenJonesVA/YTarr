@@ -13,6 +13,7 @@ from ytarr import __version__, scheduler
 from ytarr.auth import require_user
 from ytarr.config import get_env
 from ytarr.db.session import get_session
+from ytarr.plex import sync as plex_sync
 from ytarr.services import activity, cleanup, jobs, library, poller, ytdlp_manager
 from ytarr.services import health as health_svc
 from ytarr.services import settings as settings_svc
@@ -150,6 +151,7 @@ _RUNNERS = {
     "full_sync": lambda: poller.full_sync(force=True),
     "ytdlp_update": ytdlp_manager.scheduled_check,
     "cleanup": cleanup.scheduled_run,
+    "plex_sync": plex_sync.scheduled_sync,
 }
 
 

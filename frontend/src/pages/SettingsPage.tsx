@@ -236,7 +236,7 @@ export function SettingsPage() {
       <Section title="Library">
         <TextInput
           label="Folder inside the media volume"
-          description="Point a Plex TV Shows library at this folder."
+          description="Point a Plex TV Shows library at this folder, then connect it on the Plex page."
           value={form.library_subdir}
           onChange={(e) => set("library_subdir", e.currentTarget.value)}
         />

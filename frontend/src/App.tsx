@@ -9,6 +9,7 @@ import { ChannelPage } from "./pages/ChannelPage";
 import { ChannelsPage } from "./pages/ChannelsPage";
 import { CleanupPage } from "./pages/CleanupPage";
 import { LoginPage } from "./pages/LoginPage";
+import { PlexPage } from "./pages/PlexPage";
 import { QueuePage } from "./pages/QueuePage";
 import { RuleEditorPage } from "./pages/RuleEditorPage";
 import { SettingsPage } from "./pages/SettingsPage";
@@ -32,6 +33,7 @@ const router = createBrowserRouter([
       { path: "activity", element: <ActivityPage /> },
       { path: "system", element: <SystemPage /> },
       { path: "settings", element: <SettingsPage /> },
+      { path: "plex", element: <PlexPage /> },
       { path: "*", element: <Navigate to="/" replace /> },
     ],
   },

@@ -64,6 +64,9 @@ export interface Video {
   leaving_at: string | null;
   leaving_rule_id: number | null;
   removed_reason: string | null;
+  plex_rating_key: string | null;
+  plex_views: number | null;
+  plex_last_viewed_at: string | null;
 }
 
 export interface Progress {
@@ -242,6 +245,7 @@ export interface RuleProp {
   type: PropType;
   unit: string;
   help: string;
+  group: string;
 }
 
 export interface RuleCatalog {
@@ -298,4 +302,49 @@ export interface CleanupEvent {
   rule_id: number | null;
   rule_name: string;
   bytes_freed: number;
+}
+
+export interface JobRun {
+  started_at: string;
+  finished_at: string;
+  seconds: number;
+  ok: boolean;
+  error: string | null;
+  summary: string | null;
+}
+
+export interface PlexSettings {
+  enabled: boolean;
+  url: string;
+  token?: string | null; // write-only: sent to change it, never returned
+  token_set: boolean;
+  section_id: string | null;
+  library_path: string;
+  ytarr_url: string;
+  scan_after_changes: boolean;
+  sync_minutes: number;
+  leaving_collection: boolean;
+  collection_name: string;
+  configured: boolean;
+  provider_url: string;
+  library_subdir: string;
+  last_sync: JobRun | null;
+}
+
+export interface PlexSection {
+  id: string;
+  title: string;
+  type: string;
+  agent: string | null;
+  locations: string[];
+  library_path: string | null;
+}
+
+export interface PlexTest {
+  server: {
+    name: string | null;
+    version: string | null;
+    machine_id: string | null;
+  };
+  sections: PlexSection[];
 }
