@@ -6,25 +6,23 @@ import secrets
 from pathlib import PurePosixPath, PureWindowsPath
 from typing import Any
 
-import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import update
 from sqlmodel import Session, col
 
 from ytarr import scheduler
-from ytarr.auth import require_user
-from ytarr.db.models import Video
+from ytarr.auth import require_admin
+from ytarr.db.models import User, Video
 from ytarr.db.session import get_session
-from ytarr.plex import client, config
+from ytarr.plex import config, tv
 from ytarr.plex.client import Plex, PlexError
 from ytarr.plex.config import PlexSettings
 from ytarr.plex.provider import IDENTIFIER, PREFIX
 from ytarr.services import activity, jobs
 from ytarr.services import settings as settings_svc
 
-router = APIRouter(prefix="/api/plex", tags=["plex"], dependencies=[Depends(require_user)])
-PLEX_TV = "https://plex.tv/api/v2"
+router = APIRouter(prefix="/api/plex", tags=["plex"], dependencies=[Depends(require_admin)])
 
 
 def _dto(cfg: PlexSettings, request: Request, s: Session) -> dict[str, Any]:
@@ -45,10 +43,13 @@ def get_plex(request: Request, s: Session = Depends(get_session)) -> dict[str, A
 
 @router.put("")
 def put_plex(
-    body: dict[str, Any], request: Request, s: Session = Depends(get_session)
+    body: dict[str, Any],
+    request: Request,
+    s: Session = Depends(get_session),
+    me: User = Depends(require_admin),
 ) -> dict[str, Any]:
     cur = config.load(s)
-    allowed = set(PlexSettings.model_fields) - {"provider_token", "client_id"}
+    allowed = set(PlexSettings.model_fields) - {"provider_token", "client_id", "machine_id"}
     patch = {k: v for k, v in body.items() if k in allowed}
     if patch.get("token") is None:
         patch.pop("token", None)  # absent or null: keep the stored token
@@ -58,7 +59,15 @@ def put_plex(
         raise HTTPException(422, e.errors(include_url=False, include_context=False)) from e
     if new.enabled and not (new.url and new.section_id):
         raise HTTPException(422, "Pick a Plex server and library before turning Plex on")
+    if new.plex_only and not cur.plex_only and me.plex_id is None:
+        raise HTTPException(
+            422, "Sign in with Plex yourself first, so turning off passwords can't lock you out"
+        )
     config.save(s, new)
+    if new.plex_only != cur.plex_only:
+        activity.record(
+            s, "settings", "Password sign-in " + ("turned off" if new.plex_only else "turned on")
+        )
     if (cur.configured and not new.configured) or cur.section_id != new.section_id:
         _forget_watch_state(s)  # stale watch data must not drive cleanup rules
     if new.enabled != cur.enabled:
@@ -153,34 +162,12 @@ def regenerate(request: Request, s: Session = Depends(get_session)) -> dict[str,
 # Sign in with plex.tv (PIN flow): the browser opens Plex's sign-in page, we poll for the token.
 
 
-def _tv_headers(cfg: PlexSettings) -> dict[str, str]:
-    return client.headers(cfg.model_copy(update={"token": ""}))
-
-
 @router.post("/pin")
 async def start_pin(s: Session = Depends(get_session)) -> dict[str, Any]:
-    cfg = config.load(s)
     try:
-        async with httpx.AsyncClient(timeout=15, transport=client.transport) as c:
-            r = await c.post(f"{PLEX_TV}/pins", params={"strong": "true"}, headers=_tv_headers(cfg))
-            r.raise_for_status()
-            pin = r.json()
-    except (httpx.HTTPError, ValueError) as e:
-        raise HTTPException(502, f"Couldn't reach plex.tv: {type(e).__name__}") from e
-    url = httpx.URL(
-        "https://app.plex.tv/auth",
-        fragment="?"
-        + str(
-            httpx.QueryParams(
-                {
-                    "clientID": cfg.client_id,
-                    "code": pin["code"],
-                    "context[device][product]": "YTarr",
-                }
-            )
-        ),
-    )
-    return {"id": pin["id"], "auth_url": str(url)}
+        return await tv.start_pin(config.load(s))
+    except tv.PlexTvError as e:
+        raise HTTPException(502, str(e)) from e
 
 
 @router.get("/pin/{pin_id}")
@@ -188,12 +175,9 @@ async def check_pin(pin_id: int, s: Session = Depends(get_session)) -> dict[str,
     """True once the user approved: the token is saved (never sent to the browser)."""
     cfg = config.load(s)
     try:
-        async with httpx.AsyncClient(timeout=15, transport=client.transport) as c:
-            r = await c.get(f"{PLEX_TV}/pins/{pin_id}", headers=_tv_headers(cfg))
-            r.raise_for_status()
-            token = r.json().get("authToken")
-    except (httpx.HTTPError, ValueError) as e:
-        raise HTTPException(502, f"Couldn't reach plex.tv: {type(e).__name__}") from e
+        token = await tv.pin_token(cfg, pin_id)
+    except tv.PlexTvError as e:
+        raise HTTPException(502, str(e)) from e
     if not token:
         return {"done": False}
     cfg.token = token

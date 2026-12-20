@@ -12,7 +12,18 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
 from ytarr import __version__, scheduler
-from ytarr.api import auth_routes, channels, cleanup, plex, queue_routes, system
+from ytarr.api import (
+    auth_routes,
+    channels,
+    cleanup,
+    extension,
+    plex,
+    queue_routes,
+    recommendations,
+    requests,
+    system,
+    users,
+)
 from ytarr.config import Env, get_env
 from ytarr.db.session import init_engine
 from ytarr.logs import get_logger, setup_logging
@@ -74,10 +85,14 @@ def create_app() -> FastAPI:
         auth_routes.router,
         channels.router,
         cleanup.router,
+        extension.router,
         plex.router,
         plex_provider.router,
         queue_routes.router,
+        recommendations.router,
+        requests.router,
         system.router,
+        users.router,
     ):
         app.include_router(r)
     _mount_spa(app, env.static_dir or PKG_DIR.parent / "static")

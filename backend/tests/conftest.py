@@ -13,6 +13,15 @@ from ytarr.db.session import get_engine, init_engine, session_scope
 CID = "UCSMOQeBJ2RAnuFungnQOxLg"
 
 
+@pytest.fixture(autouse=True)
+def _fresh_rate_limits() -> Iterator[None]:
+    from ytarr import auth
+
+    auth._failures.clear()
+    yield
+    auth._failures.clear()
+
+
 @pytest.fixture
 def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Env]:
     monkeypatch.setenv("YTARR_CONFIG_DIR", str(tmp_path / "config"))

@@ -160,6 +160,62 @@ folder (`folder_name` column), so nothing moves and Plex doesn't see a new show.
   `POST /media/providers/metadata/group?title=&primaryIdentifier=` for the agent. Switching a
   library's agent is left to the user in Plex, since it re-matches their library.
 
+**Users, requests and recommendations.**
+- **Accounts:** one `user` table replaces `adminuser` (migration 0005 copies the old admin over).
+  The session stores only the user id; every request re-reads the user, so removing or demoting
+  someone takes effect at once. `require_admin` guards every management route; regular users
+  can read channels and the event stream and use their own profile, requests and
+  recommendations. A test walks the OpenAPI schema to check every other route answers 403.
+- **Sign in with Plex:** the plex.tv PIN flow (`plex/tv.py`). The PIN id is stored in the
+  browser's session, so only the browser that started a sign-in can finish it, and only once.
+  With the token, YTarr asks plex.tv who the account is (`/api/v2/user`) and whether its
+  resources include our server's `machineIdentifier` (`owned` means owner). The token is then
+  dropped. The owner is an admin; shared users become users unless shared sign-in is off. The
+  server id is cached so a brief Plex outage doesn't block sign-in.
+- **Requests:** one row per user and channel. Approving runs the normal add-channel path and
+  settles every open request for that channel; a request for a channel YTarr has is marked
+  `added`.
+- **Recommendations** (`services/recommend.py`): each source adds weighted votes for channels in
+  a pool keyed by channel id (or @handle until resolved). Weights: Home feed 3 per video,
+  YouTube subscription 5 per channel, YouTube history 2 per video, own playlists 2 per video,
+  description mentions 1.5, other channels' playlists 1. Several different reasons multiply the
+  score. The top candidates are resolved with `channel_info` (at most 12 calls a refresh) and
+  cached across users in the `channel_meta_cache` setting. Plex history comes from
+  `/status/sessions/history/all` with the owner token: the owner is account 1, shared users their
+  plex.tv id; plays are matched to videos by rating key, with a 30-day half-life.
+- **YouTube account feeds:** `:ytrec` (Home, 3 per video), `https://www.youtube.com/feed/channels`
+  (every subscription, 5 each; falls back to the `:ytsubs` uploads feed if that page fails),
+  `:ytsubs` (sample videos), `:ytfav` (liked videos, 2.5 per video) and `:ythis` (history, 2 per
+  video). Only an empty Home feed counts as signed-out; any other feed failing is skipped.
+  Subscriptions are saved outside the 40-slot cap (up to 500) and returned as their own list;
+  look-ups skip candidates a feed already described fully, and resolve discoveries first.
+- **YouTube cookies:** per-user `cookies.txt`, filtered to YouTube/Google lines, encrypted with
+  Fernet (key derived from `secret.key`), passed to yt-dlp as a throwaway temp file for feed
+  calls only. Validated on upload with a one-item `:ytrec` fetch (an empty Home feed means
+  YouTube didn't treat them as signed in).
+- **Invites:** with `invite_only` (default on), a shared Plex account that isn't a user yet must
+  match an invite: a `User` row with no Plex id and no password whose `plex_username` or
+  `plex_email` matches the account (or one created with its Plex id from the owner's
+  `plex.tv/api/users`, which lists the people the server is shared with). Accepting binds the
+  Plex id; existing users are never affected. The recommendations job skips invites that haven't
+  signed in.
+- **Plex only:** `plex_only` refuses `POST /api/auth/login` (403) and `/api/auth/state` reports
+  `password_login: false` so the form is hidden. It can only be turned on by an admin with a
+  Plex id, it lapses while Plex has no URL or token, and `YTARR_PASSWORD_LOGIN=1` overrides it.
+  Existing sessions and the browser extension's token are unaffected.
+- **Browser extension** (`extension/`, MV3 for Chrome and Firefox, zipped into the image at
+  `/ytarr-extension.zip`): pairs with a bearer token made on the Profile page (shown once as a
+  `ytarr:` code holding the server address and token; stored as a sha256 hash; a new code
+  replaces the old). It reads only `youtube.com` cookies and posts them to
+  `/api/extension/cookies` every 6 hours and a minute after the sign-in cookies change. The
+  server converts them to `cookies.txt` and re-validates only when they changed. The YTarr
+  address is an optional host permission granted at pairing, so the extension can reach the
+  server without CORS. Bad tokens are rate-limited in their own bucket, so a stale extension
+  can't lock its owner out of the password login.
+- **What doesn't work:** YouTube removed the channels tab, and yt-dlp doesn't list a channel's
+  featured channels, so "related channels" come from mentions and playlists instead. A handle
+  alone can't reach someone's subscriptions or likes (private by default); that needs cookies.
+
 ## Phases
 
 1. **Downloader core + minimal UI**: done.
@@ -169,4 +225,7 @@ folder (`folder_name` column), so nothing moves and Plex doesn't see a new show.
 4. **Plex**: partial scans with path mapping, watch-state rule conditions, a "Leaving soon"
    collection, plex.tv sign-in, and a custom metadata provider with one-click "Add to Plex":
    done.
-5. **Notifications and stats.**
+5. **Users and recommendations**: Sign in with Plex (owner = admin, shared users = users),
+   Seerr-style channel requests with per-user auto-approve, per-user YouTube profile and
+   encrypted cookies, "For you" recommendations and an "Up next" list: done.
+6. **Notifications and stats.**

@@ -5,7 +5,8 @@ new uploads, downloads them with [yt-dlp](https://github.com/yt-dlp/yt-dlp), and
 Plex shows each channel as a TV show: the channel avatar is the poster, one season per year, and
 each video is an episode.
 
-> **Status:** Phase 4 (Plex). See [SPEC.md](SPEC.md) and [docs/DESIGN.md](docs/DESIGN.md).
+> **Status:** Phase 5 (users and recommendations). See [SPEC.md](SPEC.md) and
+> [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Features (so far)
 
@@ -25,7 +26,7 @@ each video is an episode.
 - Import your YouTube subscriptions from a Google Takeout `subscriptions.csv`
 - Activity log with filters; a System page with health checks, scheduled jobs (with "Run now"),
   yt-dlp version and disk space
-- Live progress in the web UI; single admin login
+- Live progress in the web UI
 - Cleanup rules, Maintainerr-style: build conditions in the UI (age, days since download,
   duration, size, title, Short/livestream, channel, position in channel, channel size, free disk
   space) with nested all/any groups, and preview what a rule picks before saving it. Matched
@@ -34,6 +35,12 @@ each video is an episode.
 - Plex (optional): scans a channel's folder as soon as videos arrive or go, reads what you've
   watched so rules can use it, keeps a "Leaving soon" collection, and serves Plex the channel
   and video details as a custom metadata provider
+- Users: **Sign in with Plex** for anyone your Plex server is shared with (the owner is an
+  admin). Everyone else gets a **For you** page and can request channels for an admin to approve,
+  Seerr-style, or have them added automatically.
+- Recommendations: channels you might like, from your YouTube Home feed, subscriptions and
+  history (with your own YouTube cookies), your public YouTube playlists, and what you watch in
+  Plex. Plus an "Up next" list of new, unwatched downloads from the channels you watch most.
 
 ## Install (Docker)
 
@@ -163,6 +170,75 @@ needs a Plex Media Server with custom metadata providers (tested on 1.43.6).
 
 The provider URL contains a secret, because Plex can't log in. **Make a new URL** replaces it
 (then click **Add to Plex** again).
+
+## Users and requests
+
+- **Admins** do everything. The first account (password, set up on first run) is an admin, and
+  so is the Plex server's owner when they sign in with Plex.
+- **Sign in with Plex** appears on the login page once YTarr is connected to Plex with a token.
+  People who can open your Plex server can sign in as **users**.
+- **Invite-only** (on by default): new people can only join once an admin invites them. On the
+  Users page, choose **Invite** and pick from your Plex friends or enter a Plex username or
+  email. Turn it off on the Plex page (**Only people you invite**) to let anyone your server is
+  shared with join. **Let people this Plex server is shared with sign in** turns sign-in off for
+  everyone but admins.
+- **Sign in with Plex only** (off by default, Plex page): hides the admin password form. You
+  have to have signed in with Plex yourself to turn it on. If YTarr loses its Plex connection the
+  password works again, and starting the container with `YTARR_PASSWORD_LOGIN=1` forces it back
+  on if you're ever locked out.
+- **Users** see the channel library, their **For you** page and their **Requests**. A request
+  waits for an admin unless the admin turns on **auto-approve** for that person (Users page).
+- Removing someone deletes their requests, recommendations and saved cookies at once.
+
+## Recommendations
+
+Each person's **For you** page lists channels to add, with the reasons each was suggested, and
+an **Up next** list of new downloads from the channels they watch most in Plex. They refresh every
+12 hours, or on demand (at most every 10 minutes). Sources, strongest first:
+
+1. **Your YouTube account** (optional, on your **Profile**): YouTube only shows your Home feed,
+   subscriptions, liked videos and watch history when you're signed in, so YTarr needs your
+   browser's YouTube cookies. Your Home feed is YouTube's own algorithm, so this source carries
+   the most weight. Channels you subscribe to on YouTube that YTarr doesn't have get their own
+   **Your YouTube subscriptions** list (all of them, with the ones you watch and like most
+   first), so they don't crowd new discoveries out of the recommendations.
+   See [Connecting your YouTube account](#connecting-your-youtube-account).
+2. **Your public YouTube profile** (`@handle`): channels in your public playlists.
+3. **What you watch in Plex** (Plex sign-in only): the channels you play most, then channels
+   they mention in video descriptions (collaborations, shout-outs) and creators in their public
+   playlists.
+
+Channels already in YTarr, already requested, your own, and ones you dismissed are left out.
+
+**About cookies:** they let anyone holding them act as your Google account on YouTube. YTarr
+keeps only the YouTube and Google lines, stores them encrypted with the instance's secret key,
+uses them only to read your feeds (never to download), never returns them through the API, and
+deletes them when you press **Remove**. A separate browser profile or a secondary Google account
+is a good idea. Cookies expire; YTarr says so on your profile when they stop working.
+
+### Connecting your YouTube account
+
+**The YTarr browser extension (easiest).** It keeps YTarr's copy of your YouTube cookies fresh
+on its own: it sends them every 6 hours and whenever you sign in or out of YouTube.
+
+1. On your **Profile**, download the extension and unzip it.
+   - Chrome, Edge, Brave: open `chrome://extensions`, turn on **Developer mode**, choose
+     **Load unpacked** and pick the unzipped folder.
+   - Firefox: open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on** and
+     pick `manifest.json`. Firefox removes temporary add-ons when it restarts, until the
+     extension is published on addons.mozilla.org.
+2. Sign in to YouTube in that browser.
+3. On your Profile, choose **Create a connection code** and copy it. Click the YTarr icon in the
+   toolbar, choose **Connect to YTarr**, paste the code and allow access to your YTarr address.
+
+The Profile page shows when the extension last sent cookies. **Disconnect** (in the extension or
+on the Profile page) stops it; a new code replaces the old one. The extension reads only
+youtube.com cookies, sends them only to your YTarr, and shows a **!** badge if a send fails.
+
+**Or upload a `cookies.txt`.** Export youtube.com cookies with an extension such as "Get
+cookies.txt LOCALLY" and upload the file. They last longest if you export them from a private
+window and then close it without signing out. Uploaded cookies expire, so you'll need to upload
+them again from time to time.
 
 ## Credits
 

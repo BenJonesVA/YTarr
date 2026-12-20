@@ -11,7 +11,7 @@ from sqlalchemy import delete as sa_delete
 from sqlalchemy import func
 from sqlmodel import Session, select
 
-from ytarr.auth import require_user
+from ytarr.auth import require_admin, require_user
 from ytarr.db.models import BackfillMode, Channel, Video, VideoKind, VideoStatus
 from ytarr.db.session import get_session, session_scope
 from ytarr.logs import get_logger
@@ -26,6 +26,7 @@ from ytarr.tasks import spawn
 
 log = get_logger(__name__)
 router = APIRouter(prefix="/api/channels", tags=["channels"], dependencies=[Depends(require_user)])
+admin = [Depends(require_admin)]  # regular users may only look
 
 
 def check_backfill(mode: BackfillMode | None, value: str | None) -> None:
@@ -133,7 +134,7 @@ def list_channels(s: Session = Depends(get_session)) -> list[dict[str, Any]]:
     return [_dto(c, stats.get(c.id)) for c in chans]
 
 
-@router.post("", status_code=201)
+@router.post("", status_code=201, dependencies=admin)
 async def add_channel(body: AddChannel) -> dict[str, Any]:
     try:
         ch = await channel_svc.add_channel(body.url, body.backfill_mode, body.backfill_value)
@@ -149,7 +150,7 @@ async def add_channel(body: AddChannel) -> dict[str, Any]:
     return _dto(ch)
 
 
-@router.post("/import/parse")
+@router.post("/import/parse", dependencies=admin)
 async def import_parse(file: UploadFile, s: Session = Depends(get_session)) -> dict[str, Any]:
     """Read a Takeout subscriptions.csv and say which channels are new. Adds nothing."""
     data = await file.read(2 * 1024 * 1024 + 1)
@@ -163,7 +164,7 @@ async def import_parse(file: UploadFile, s: Session = Depends(get_session)) -> d
     return {"channels": [{"id": r.id, "name": r.name, "subscribed": r.id in have} for r in rows]}
 
 
-@router.post("/import", status_code=202)
+@router.post("/import", status_code=202, dependencies=admin)
 def import_channels(body: ImportBody, s: Session = Depends(get_session)) -> dict[str, int]:
     """Subscribe to many channels at once. Rows are created straight away from the file's
     names; the background sync then fetches each channel's details, artwork and videos,
@@ -198,7 +199,7 @@ def get_channel(channel_id: str, s: Session = Depends(get_session)) -> dict[str,
     return _dto(ch, _stats(s).get(ch.id))
 
 
-@router.patch("/{channel_id}")
+@router.patch("/{channel_id}", dependencies=admin)
 def patch_channel(
     channel_id: str, body: ChannelPatch, s: Session = Depends(get_session)
 ) -> dict[str, Any]:
@@ -237,13 +238,13 @@ def _preview(s: Session, channel_id: str) -> dict[str, Any]:
     }
 
 
-@router.get("/{channel_id}/changes")
+@router.get("/{channel_id}/changes", dependencies=admin)
 def preview_changes(channel_id: str, s: Session = Depends(get_session)) -> dict[str, Any]:
     s.get(Channel, channel_id) or _404()
     return _preview(s, channel_id)
 
 
-@router.post("/{channel_id}/apply")
+@router.post("/{channel_id}/apply", dependencies=admin)
 def apply_changes(channel_id: str, s: Session = Depends(get_session)) -> dict[str, Any]:
     """Re-apply the channel's filters and backfill to videos already found. If the backfill
     reaches further back than what was listed, list the channel deeper first (background)."""
@@ -281,7 +282,7 @@ async def _rescan(channel_id: str) -> None:
                 s.add(row)
 
 
-@router.delete("/{channel_id}")
+@router.delete("/{channel_id}", dependencies=admin)
 def delete_channel(
     channel_id: str, delete_files: bool = False, s: Session = Depends(get_session)
 ) -> dict[str, Any]:
@@ -317,7 +318,7 @@ def delete_channel(
     return {"ok": True, "freed_bytes": freed}
 
 
-@router.post("/{channel_id}/sync", status_code=202)
+@router.post("/{channel_id}/sync", status_code=202, dependencies=admin)
 def sync_channel(channel_id: str, s: Session = Depends(get_session)) -> dict[str, bool]:
     s.get(Channel, channel_id) or _404()
     spawn(poller.sync_one(channel_id))

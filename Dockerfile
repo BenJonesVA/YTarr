@@ -28,6 +28,11 @@ RUN uv sync --frozen --no-build --no-dev --no-install-project
 COPY backend/ ./
 RUN uv sync --frozen --no-build --no-dev --no-editable
 COPY --from=frontend /src/dist /app/static
+# The browser extension, offered for download on each person's Profile page.
+COPY extension/ /tmp/extension/
+RUN cd /tmp/extension \
+ && python -m zipfile -c /app/static/ytarr-extension.zip manifest.json *.js *.html *.css icons \
+ && rm -rf /tmp/extension
 
 ENV PATH=/app/.venv/bin:$PATH \
     YTARR_CONFIG_DIR=/config \

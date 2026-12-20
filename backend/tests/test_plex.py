@@ -38,6 +38,7 @@ class FakePlex:
         self.token_required: str | None = None
         self.providers: list[dict[str, Any]] = []
         self.agents: list[dict[str, Any]] = []
+        self.history: list[dict[str, Any]] = []  # {"accountID", "ratingKey", "viewedAt"}
 
     def episode(self, key: str, path: str, views: int = 0, last: int | None = None) -> None:
         self.episodes.append(
@@ -86,6 +87,16 @@ class FakePlex:
         elif p == "/library/sections/2/all":
             start, size = int(q["X-Plex-Container-Start"]), int(q["X-Plex-Container-Size"])
             mc = {"totalSize": len(self.episodes), "Metadata": self.episodes[start : start + size]}
+        elif p == "/status/sessions/history/all":
+            assert q["librarySectionID"] == "2"
+            rows = [
+                h
+                for h in self.history
+                if h["accountID"] == int(q["accountID"]) and h["viewedAt"] > int(q["viewedAt>"])
+            ]
+            rows.sort(key=lambda h: -h["viewedAt"])
+            start, size = int(q["X-Plex-Container-Start"]), int(q["X-Plex-Container-Size"])
+            mc = {"totalSize": len(rows), "Metadata": rows[start : start + size]}
         elif p == "/library/sections/2/collections":
             mc = {
                 "Metadata": [

@@ -175,11 +175,84 @@ class Setting(SQLModel, table=True):
     value: str  # JSON-encoded
 
 
-class AdminUser(SQLModel, table=True):
+class Role(StrEnum):
+    ADMIN = "admin"
+    USER = "user"
+
+
+class User(SQLModel, table=True):
+    """A person who can sign in: the local admin (password) or a Plex account."""
+
     id: int | None = Field(default=None, primary_key=True)
-    username: str
-    password_hash: str
+    username: str = Field(index=True)
+    role: Role = Role.USER
+    password_hash: str | None = None  # only the local admin account has one
+    plex_id: int | None = Field(default=None, unique=True)
+    plex_username: str | None = None
+    plex_thumb: str | None = None
+    plex_email: str | None = None  # an invite may name the Plex account by email
+    invited_at: datetime | None = Field(default=None, sa_type=UTCDateTime)
+    invited_by: str | None = None
+    plex_owner: bool = False  # owns the Plex server (its history uses account id 1)
+    # What they watch in Plex, from the last refresh: {"channels": {id: score}, "watched": [ids]}
+    plex_watch: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    auto_approve: bool = False  # their channel requests are added without review
+    yt_handle: str | None = None
+    yt_channel_id: str | None = None
+    yt_cookies_enc: str | None = None  # Fernet-encrypted cookies.txt, used only for their feeds
+    yt_feed_ok_at: datetime | None = Field(default=None, sa_type=UTCDateTime)
+    yt_feed_error: str | None = None
+    recs_refreshed_at: datetime | None = Field(default=None, sa_type=UTCDateTime)
+    # The YTarr browser extension: sha256 of its token, and when it last sent cookies.
+    ext_token_hash: str | None = Field(default=None, unique=True)
+    ext_browser: str | None = None
+    ext_paired_at: datetime | None = Field(default=None, sa_type=UTCDateTime)
+    ext_synced_at: datetime | None = Field(default=None, sa_type=UTCDateTime)
     created_at: datetime = Field(default_factory=utcnow, sa_type=UTCDateTime)
+    last_login_at: datetime | None = Field(default=None, sa_type=UTCDateTime)
+
+
+class RequestStatus(StrEnum):
+    PENDING = "pending"
+    APPROVED = "approved"  # approved, channel added
+    DECLINED = "declined"
+    ADDED = "added"  # YTarr already had the channel
+
+
+class ChannelRequest(SQLModel, table=True):
+    __table_args__ = (UniqueConstraint("user_id", "channel_id"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    user_id: int = Field(foreign_key="user.id", index=True, ondelete="CASCADE")
+    channel_id: str
+    name: str
+    handle: str | None = None
+    avatar_url: str | None = None
+    status: RequestStatus = Field(default=RequestStatus.PENDING, index=True)
+    note: str | None = None
+    created_at: datetime = Field(default_factory=utcnow, sa_type=UTCDateTime)
+    decided_at: datetime | None = Field(default=None, sa_type=UTCDateTime)
+    decided_by: str | None = None
+
+
+class Recommendation(SQLModel, table=True):
+    """A channel suggested to one user, with the reasons it was suggested."""
+
+    __table_args__ = (UniqueConstraint("user_id", "channel_id"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    user_id: int = Field(foreign_key="user.id", index=True, ondelete="CASCADE")
+    channel_id: str
+    name: str = ""
+    handle: str | None = None
+    thumb_url: str | None = None
+    score: float = 0
+    reasons: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    videos: list[dict[str, Any]] = Field(
+        default_factory=list, sa_column=Column(JSON, nullable=False)
+    )  # a few sample videos: id, title, thumb
+    refreshed_at: datetime = Field(default_factory=utcnow, sa_type=UTCDateTime)
+    dismissed: bool = False
 
 
 class ActivityEvent(SQLModel, table=True):

@@ -124,6 +124,35 @@ class Plex:
             if not items or start >= total:
                 return
 
+    async def history(
+        self, section_id: str, account_id: int, since: int, limit: int = 2000
+    ) -> AsyncIterator[dict[str, Any]]:
+        """One account's plays in the section since a unix time, newest first.
+
+        The server owner is account 1; people the server is shared with use their plex.tv id.
+        """
+        start = 0
+        while start < limit:
+            mc = await self._req(
+                "GET",
+                "/status/sessions/history/all",
+                params={
+                    "accountID": account_id,
+                    "librarySectionID": section_id,
+                    "viewedAt>": since,
+                    "sort": "viewedAt:desc",
+                    "X-Plex-Container-Start": start,
+                    "X-Plex-Container-Size": min(PAGE, limit - start),
+                },
+            )
+            items = mc.get("Metadata", [])
+            for m in items:
+                yield m
+            start += len(items)
+            total = mc.get("totalSize", mc.get("size", 0))
+            if not items or start >= total:
+                return
+
     # Collections
 
     def _uri(self, machine: str, keys: list[str]) -> str:

@@ -47,6 +47,7 @@ import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { api, del, patch, post, type Channel, type Video, type VideoAction } from "../api";
 import { ChannelAvatar } from "../components/ChannelAvatar";
+import { useIsAdmin } from "../auth";
 import { ChannelSettingsModal } from "../components/ChannelSettingsModal";
 import { ACTION_LABEL, canDo, ConfirmDelete, useVideoAction } from "../components/VideoActions";
 import { useLiveProgress } from "../components/Layout";
@@ -67,10 +68,12 @@ function VideoRow({
   v,
   selected,
   onSelect,
+  admin,
 }: {
   v: Video;
   selected: boolean;
   onSelect: (on: boolean) => void;
+  admin: boolean;
 }) {
   const live = useLiveProgress()[v.id];
   const act = useVideoAction();
@@ -80,13 +83,15 @@ function VideoRow({
 
   return (
     <Table.Tr bg={selected ? "var(--mantine-color-dark-6)" : undefined}>
-      <Table.Td w={36}>
-        <Checkbox
-          aria-label="Select video"
-          checked={selected}
-          onChange={(e) => onSelect(e.currentTarget.checked)}
-        />
-      </Table.Td>
+      {admin && (
+        <Table.Td w={36}>
+          <Checkbox
+            aria-label="Select video"
+            checked={selected}
+            onChange={(e) => onSelect(e.currentTarget.checked)}
+          />
+        </Table.Td>
+      )}
       <Table.Td>
         <Group gap={6} wrap="nowrap">
           <Text size="sm" lineClamp={1} title={v.title}>
@@ -184,56 +189,82 @@ function VideoRow({
         </Text>
       </Table.Td>
       <Table.Td>
-        <Menu position="bottom-end" withinPortal>
-          <Menu.Target>
-            <ActionIcon variant="subtle" color="gray" aria-label="Actions" loading={act.isPending}>
-              <IconDots size={16} />
-            </ActionIcon>
-          </Menu.Target>
-          <Menu.Dropdown>
-            {v.status === "downloaded" ? (
-              <>
-                <Menu.Item leftSection={<IconReload size={14} />} onClick={() => run("redownload")}>
-                  Re-download
-                </Menu.Item>
-                <Menu.Item
-                  leftSection={v.pinned ? <IconPinnedOff size={14} /> : <IconPin size={14} />}
-                  onClick={() => run(v.pinned ? "unpin" : "pin")}
-                >
-                  {v.pinned ? "Stop keeping" : "Keep (never clean up)"}
-                </Menu.Item>
-                <Menu.Item leftSection={<IconTrash size={14} />} color="red" onClick={openConfirm}>
-                  Delete file
-                </Menu.Item>
-              </>
-            ) : (
-              <Menu.Item
-                leftSection={<IconDownload size={14} />}
-                disabled={!canDo(v, "download")}
-                onClick={() => run("download")}
+        {admin ? (
+          <Menu position="bottom-end" withinPortal>
+            <Menu.Target>
+              <ActionIcon
+                variant="subtle"
+                color="gray"
+                aria-label="Actions"
+                loading={act.isPending}
               >
-                {v.status === "failed" ? "Retry now" : "Download now"}
+                <IconDots size={16} />
+              </ActionIcon>
+            </Menu.Target>
+            <Menu.Dropdown>
+              {v.status === "downloaded" ? (
+                <>
+                  <Menu.Item
+                    leftSection={<IconReload size={14} />}
+                    onClick={() => run("redownload")}
+                  >
+                    Re-download
+                  </Menu.Item>
+                  <Menu.Item
+                    leftSection={v.pinned ? <IconPinnedOff size={14} /> : <IconPin size={14} />}
+                    onClick={() => run(v.pinned ? "unpin" : "pin")}
+                  >
+                    {v.pinned ? "Stop keeping" : "Keep (never clean up)"}
+                  </Menu.Item>
+                  <Menu.Item
+                    leftSection={<IconTrash size={14} />}
+                    color="red"
+                    onClick={openConfirm}
+                  >
+                    Delete file
+                  </Menu.Item>
+                </>
+              ) : (
+                <Menu.Item
+                  leftSection={<IconDownload size={14} />}
+                  disabled={!canDo(v, "download")}
+                  onClick={() => run("download")}
+                >
+                  {v.status === "failed" ? "Retry now" : "Download now"}
+                </Menu.Item>
+              )}
+              <Menu.Item
+                leftSection={<IconEyeOff size={14} />}
+                disabled={!canDo(v, "ignore")}
+                onClick={() => run("ignore")}
+              >
+                Ignore
               </Menu.Item>
-            )}
-            <Menu.Item
-              leftSection={<IconEyeOff size={14} />}
-              disabled={!canDo(v, "ignore")}
-              onClick={() => run("ignore")}
-            >
-              Ignore
-            </Menu.Item>
-            <Menu.Divider />
-            <Menu.Item
-              leftSection={<IconBrandYoutube size={14} />}
-              component="a"
-              href={`https://www.youtube.com/watch?v=${v.id}`}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Open on YouTube
-            </Menu.Item>
-          </Menu.Dropdown>
-        </Menu>
+              <Menu.Divider />
+              <Menu.Item
+                leftSection={<IconBrandYoutube size={14} />}
+                component="a"
+                href={`https://www.youtube.com/watch?v=${v.id}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Open on YouTube
+              </Menu.Item>
+            </Menu.Dropdown>
+          </Menu>
+        ) : (
+          <ActionIcon
+            variant="subtle"
+            color="gray"
+            aria-label="Open on YouTube"
+            component="a"
+            href={`https://www.youtube.com/watch?v=${v.id}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            <IconBrandYoutube size={16} />
+          </ActionIcon>
+        )}
         <ConfirmDelete
           count={1}
           size={v.size_bytes}
@@ -353,6 +384,7 @@ function DeleteChannel({ channel, onDone }: { channel: Channel; onDone: () => vo
 }
 
 export function ChannelPage() {
+  const admin = useIsAdmin();
   const { id = "" } = useParams();
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -446,31 +478,33 @@ export function ChannelPage() {
             )}
           </div>
         </Group>
-        <Group>
-          <Button
-            variant="default"
-            leftSection={<IconRefresh size={16} />}
-            loading={sync.isPending}
-            onClick={() => sync.mutate()}
-          >
-            Check now
-          </Button>
-          <Button
-            variant="default"
-            leftSection={c.paused ? <IconPlayerPlay size={16} /> : <IconPlayerPause size={16} />}
-            onClick={() => togglePause.mutate(!c.paused)}
-          >
-            {c.paused ? "Resume" : "Pause"}
-          </Button>
-          <Button
-            variant="default"
-            leftSection={<IconSettings size={16} />}
-            onClick={settings.open}
-          >
-            Settings
-          </Button>
-          <DeleteChannel channel={c} onDone={() => navigate("/")} />
-        </Group>
+        {admin && (
+          <Group>
+            <Button
+              variant="default"
+              leftSection={<IconRefresh size={16} />}
+              loading={sync.isPending}
+              onClick={() => sync.mutate()}
+            >
+              Check now
+            </Button>
+            <Button
+              variant="default"
+              leftSection={c.paused ? <IconPlayerPlay size={16} /> : <IconPlayerPause size={16} />}
+              onClick={() => togglePause.mutate(!c.paused)}
+            >
+              {c.paused ? "Resume" : "Pause"}
+            </Button>
+            <Button
+              variant="default"
+              leftSection={<IconSettings size={16} />}
+              onClick={settings.open}
+            >
+              Settings
+            </Button>
+            <DeleteChannel channel={c} onDone={() => navigate("/")} />
+          </Group>
+        )}
       </Group>
       {c.sync_error && (
         <Alert color={c.terminated ? "red" : "orange"} title="Last sync failed">
@@ -512,14 +546,16 @@ export function ChannelPage() {
         <Table highlightOnHover verticalSpacing="xs">
           <Table.Thead>
             <Table.Tr>
-              <Table.Th w={36}>
-                <Checkbox
-                  aria-label="Select all on this page"
-                  checked={allOnPage}
-                  indeterminate={!allOnPage && items.some((v) => selected[v.id])}
-                  onChange={(e) => toggleAll(e.currentTarget.checked)}
-                />
-              </Table.Th>
+              {admin && (
+                <Table.Th w={36}>
+                  <Checkbox
+                    aria-label="Select all on this page"
+                    checked={allOnPage}
+                    indeterminate={!allOnPage && items.some((v) => selected[v.id])}
+                    onChange={(e) => toggleAll(e.currentTarget.checked)}
+                  />
+                </Table.Th>
+              )}
               <Table.Th>Title</Table.Th>
               <Table.Th>Uploaded</Table.Th>
               <Table.Th>Length</Table.Th>
@@ -533,6 +569,7 @@ export function ChannelPage() {
               <VideoRow
                 key={v.id}
                 v={v}
+                admin={admin}
                 selected={!!selected[v.id]}
                 onSelect={(on) =>
                   setSelected((cur) => {
@@ -564,8 +601,8 @@ export function ChannelPage() {
           mx="auto"
         />
       )}
-      <BulkBar selected={selectedList} onClear={() => setSelected({})} />
-      <ChannelSettingsModal channel={c} opened={settingsOpen} onClose={settings.close} />
+      {admin && <BulkBar selected={selectedList} onClear={() => setSelected({})} />}
+      {admin && <ChannelSettingsModal channel={c} opened={settingsOpen} onClose={settings.close} />}
     </Stack>
   );
 }
