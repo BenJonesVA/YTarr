@@ -437,6 +437,8 @@ export interface UpNext {
 
 export interface Recommendations {
   channels: Recommendation[];
+  /** Channels they subscribe to on YouTube that YTarr doesn't have yet. */
+  subscriptions: Recommendation[];
   up_next: UpNext[];
   refreshed_at: string | null;
   refreshing: boolean;

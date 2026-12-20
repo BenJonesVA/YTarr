@@ -183,6 +183,12 @@ folder (`folder_name` column), so nothing moves and Plex doesn't see a new show.
   cached across users in the `channel_meta_cache` setting. Plex history comes from
   `/status/sessions/history/all` with the owner token: the owner is account 1, shared users their
   plex.tv id; plays are matched to videos by rating key, with a 30-day half-life.
+- **YouTube account feeds:** `:ytrec` (Home, 3 per video), `https://www.youtube.com/feed/channels`
+  (every subscription, 5 each; falls back to the `:ytsubs` uploads feed if that page fails),
+  `:ytsubs` (sample videos), `:ytfav` (liked videos, 2.5 per video) and `:ythis` (history, 2 per
+  video). Only an empty Home feed counts as signed-out; any other feed failing is skipped.
+  Subscriptions are saved outside the 40-slot cap (up to 500) and returned as their own list;
+  look-ups skip candidates a feed already described fully, and resolve discoveries first.
 - **YouTube cookies:** per-user `cookies.txt`, filtered to YouTube/Google lines, encrypted with
   Fernet (key derived from `secret.key`), passed to yt-dlp as a throwaway temp file for feed
   calls only. Validated on upload with a one-item `:ytrec` fetch (an empty Home feed means

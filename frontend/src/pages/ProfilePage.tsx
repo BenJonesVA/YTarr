@@ -288,9 +288,10 @@ export function ProfilePage() {
 
       <Section title="YouTube's recommendations for you">
         <Text size="sm">
-          YouTube only shows your Home feed, subscriptions and watch history to you, signed in. To
-          use them, YTarr needs your YouTube sign-in cookies. It keeps them encrypted, uses them
-          only to read those feeds (never to download), and you can remove them here at any time.
+          YouTube only shows your Home feed, subscriptions, liked videos and history to you, signed
+          in. To use them, YTarr needs your YouTube sign-in cookies. It keeps them encrypted, uses
+          them only to read those feeds (never to download), and you can remove them here at any
+          time.
         </Text>
         {p.yt_feed_error && (
           <Alert color="orange" title="Your YouTube cookies need attention">

@@ -1,8 +1,9 @@
 """Per-user channel recommendations.
 
 Signals, strongest first:
-- YouTube, with the user's own cookies: their Home feed (YouTube's algorithm), their YouTube
-  subscriptions, and their YouTube watch history.
+- YouTube, with the user's own cookies: their Home feed (YouTube's algorithm), the channels
+  they subscribe to, the videos they liked, and their YouTube watch history. Subscriptions are
+  kept as their own list (all of them), not mixed into the top recommendations.
 - Their public YouTube profile (@handle): channels in their public playlists.
 - What they watch in Plex: channels they play most, then channels those channels point to
   (@mentions in video descriptions, and creators in those channels' public playlists).
@@ -44,6 +45,8 @@ from ytarr.services.ytdlp import Throttled, YtdlpError, run_op
 log = get_logger(__name__)
 
 KEEP = 40  # recommendations kept per user
+SUBS_KEEP = 500  # YouTube subscriptions not in YTarr, kept per user
+SUBSCRIBED = "You subscribe on YouTube"
 RESOLVE_MAX = 12  # channel look-ups per refresh (each is a yt-dlp call)
 SEEDS = 3  # most-watched channels mined for related channels
 HISTORY_DAYS = 180
@@ -83,6 +86,7 @@ class Pool:
         weight: float,
         reason: str,
         video: dict[str, Any] | None = None,
+        thumb: str | None = None,
     ) -> None:
         if channel_id and not is_channel_id(channel_id):
             channel_id = None
@@ -99,10 +103,20 @@ class Pool:
         c.channel_id = c.channel_id or channel_id
         c.handle = c.handle or handle
         c.name = c.name or (name or "")
+        c.thumb = c.thumb or thumb
         c.score += weight
         c.reasons[reason] += 1
         if video and len(c.videos) < 4 and all(v["id"] != video["id"] for v in c.videos):
             c.videos.append(video)
+
+    def attach_video(self, channel_id: str | None, video: dict[str, Any]) -> bool:
+        """Add a sample video to a known candidate, without counting it as a signal."""
+        c = self.by_key.get(channel_id or "")
+        if c is None:
+            return False
+        if len(c.videos) < 4 and all(v["id"] != video["id"] for v in c.videos):
+            c.videos.append(video)
+        return True
 
     def merge_resolved(self, key: str, meta: dict[str, Any]) -> None:
         c = self.by_key.pop(key)
@@ -134,8 +148,19 @@ async def _feed(url: str, limit: int, cookies: str | None = None) -> list[dict[s
     return list(res.get("entries") or [])
 
 
+async def _optional_feed(url: str, limit: int, cookies: str) -> list[dict[str, Any]] | None:
+    """A feed that may fail on its own (YouTube changes pages) without spoiling the rest."""
+    try:
+        return await _feed(url, limit, cookies)
+    except Throttled:
+        raise
+    except YtdlpError as e:
+        log.info("youtube feed failed", url=url, error=e.classified.summary)
+        return None
+
+
 async def youtube_account(pool: Pool, cookies: str) -> dict[str, int]:
-    """The user's YouTube Home feed, subscriptions and history (needs their cookies)."""
+    """The user's YouTube Home feed, subscriptions, likes and history (needs their cookies)."""
     rec = await _feed(":ytrec", 120, cookies)
     if not rec:
         raise FeedAuthError("YouTube didn't recognise these cookies as signed in")
@@ -151,22 +176,54 @@ async def youtube_account(pool: Pool, cookies: str) -> dict[str, int]:
                 video=_video(e),
             )
             counts["home"] += 1
-    for e in await _feed(":ytsubs", 150, cookies):
+
+    # Every channel they subscribe to (the "All subscriptions" page).
+    subscribed: set[str] = set()
+    for e in (
+        await _optional_feed("https://www.youtube.com/feed/channels", SUBS_KEEP, cookies) or []
+    ):
+        if e["kind"] == "channel" and e["channel_id"] not in subscribed:
+            subscribed.add(e["channel_id"])
+            pool.add(
+                channel_id=e["channel_id"],
+                handle=e.get("handle"),
+                name=e.get("title") or e.get("channel"),
+                weight=5,
+                reason=SUBSCRIBED,
+                thumb=e.get("thumb"),
+            )
+    # Their recent uploads: sample videos for those channels, and the subscriptions themselves
+    # if the full list couldn't be read.
+    for e in await _optional_feed(":ytsubs", 150, cookies) or []:
+        if e["kind"] != "video":
+            continue
+        cid = e.get("channel_id")
+        if cid in subscribed:
+            pool.attach_video(cid, _video(e))
+        elif key := cid or e.get("handle"):
+            subscribed.add(key)
+            pool.add(
+                channel_id=cid,
+                handle=e.get("handle"),
+                name=e.get("channel"),
+                weight=5,
+                reason=SUBSCRIBED,
+                video=_video(e),
+            )
+    counts["subs"] = len(subscribed)
+
+    for e in await _optional_feed(":ytfav", 200, cookies) or []:
         if e["kind"] == "video":
-            # One boost per channel: many uploads from one sub shouldn't swamp the rest.
-            key = e.get("channel_id") or e.get("handle")
-            if key and key not in counts:
-                counts[key] = 1
-                pool.add(
-                    channel_id=e.get("channel_id"),
-                    handle=e.get("handle"),
-                    name=e.get("channel"),
-                    weight=5,
-                    reason="You subscribe on YouTube",
-                    video=_video(e),
-                )
-                counts["subs"] += 1
-    for e in await _feed(":ythis", 150, cookies):
+            pool.add(
+                channel_id=e.get("channel_id"),
+                handle=e.get("handle"),
+                name=e.get("channel"),
+                weight=2.5,
+                reason="You liked their videos on YouTube",
+                video=_video(e),
+            )
+            counts["likes"] += 1
+    for e in await _optional_feed(":ythis", 150, cookies) or []:
         if e["kind"] == "video":
             pool.add(
                 channel_id=e.get("channel_id"),
@@ -177,7 +234,7 @@ async def youtube_account(pool: Pool, cookies: str) -> dict[str, int]:
                 video=_video(e),
             )
             counts["history"] += 1
-    return {k: counts[k] for k in ("home", "subs", "history")}
+    return {k: counts[k] for k in ("home", "subs", "likes", "history")}
 
 
 async def public_playlists(
@@ -304,12 +361,15 @@ async def resolve(pool: Pool, cache: dict[str, Any], excluded: set[str]) -> None
     """Fill in ids and avatars for the top candidates, using the cache before yt-dlp."""
     budget = RESOLVE_MAX
     ranked = [kv for kv in pool.by_key.items() if kv[1].channel_id not in excluded]
-    for key, c in sorted(ranked, key=lambda kv: -kv[1].score)[: KEEP * 2]:
+    # Discoveries first: subscriptions usually arrive complete, and there can be hundreds.
+    ranked.sort(key=lambda kv: (SUBSCRIBED in kv[1].reasons, -kv[1].score))
+    for key, c in ranked[: KEEP * 2 + SUBS_KEEP]:
         if key not in pool.by_key:
             continue  # merged away
         ref = c.channel_id or (c.handle or "").lower()
         meta = cache.get(ref)
-        if meta is None and budget > 0:
+        complete = bool(c.channel_id and c.name and c.thumb)  # nothing a look-up would add
+        if meta is None and budget > 0 and not complete:
             budget -= 1
             url = (
                 f"https://www.youtube.com/channel/{c.channel_id}"
@@ -347,9 +407,13 @@ def _excluded(s: Session, user_id: int) -> set[str]:
 
 
 def _reason_text(reasons: Counter[str]) -> list[str]:
-    out = []
-    for r, n in reasons.most_common(4):
-        if r.startswith(("In your YouTube Home", "You watched them on YouTube")) and n > 1:
+    out = [SUBSCRIBED] if SUBSCRIBED in reasons else []  # always shown: it decides the list
+    for r, n in reasons.most_common():
+        if len(out) == 4:
+            break
+        if r == SUBSCRIBED:
+            continue
+        if r.startswith(("In your YouTube Home", "You watched them", "You liked")) and n > 1:
             out.append(f"{r} ({_plural(n, 'video')})")
         else:
             out.append(r)
@@ -370,7 +434,10 @@ def save(user_id: int, pool: Pool) -> int:
             if c.channel_id and c.channel_id not in excluded and c.name
         ]
         cands.sort(key=lambda c: -_score(c))
-        keep = {c.channel_id: c for c in cands[:KEEP]}
+        # Discoveries compete for the top spots; subscriptions are all kept, as their own list.
+        subs = [c for c in cands if SUBSCRIBED in c.reasons][:SUBS_KEEP]
+        others = [c for c in cands if SUBSCRIBED not in c.reasons][:KEEP]
+        keep = {c.channel_id: c for c in others + subs}
         existing = {
             r.channel_id: r
             for r in s.exec(select(Recommendation).where(Recommendation.user_id == user_id)).all()
@@ -404,13 +471,16 @@ async def refresh_user(user_id: int) -> str:
         try:
             got = await youtube_account(pool, cookies)
             notes.append(
-                f"YouTube: {got['home']} home, {got['subs']} subs, {got['history']} watched"
+                f"YouTube: {got['home']} home, {got['subs']} subs, {got['likes']} liked,"
+                f" {got['history']} watched"
             )
             _set_feed_state(user_id, None)
         except Throttled:
             raise
         except FeedAuthError as e:
-            _set_feed_state(user_id, f"{e}. Export fresh cookies.")
+            _set_feed_state(
+                user_id, f"{e}. Sign in to YouTube again with the extension, or upload new cookies."
+            )
             notes.append("YouTube cookies expired")
         except YtdlpError as e:
             _set_feed_state(user_id, e.classified.summary)

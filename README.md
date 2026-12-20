@@ -189,8 +189,11 @@ an **Up next** list of new downloads from the channels they watch most in Plex. 
 12 hours, or on demand (at most every 10 minutes). Sources, strongest first:
 
 1. **Your YouTube account** (optional, on your **Profile**): YouTube only shows your Home feed,
-   subscriptions and watch history when you're signed in, so YTarr needs your browser's YouTube
-   cookies. Your Home feed is YouTube's own algorithm, so this source carries the most weight.
+   subscriptions, liked videos and watch history when you're signed in, so YTarr needs your
+   browser's YouTube cookies. Your Home feed is YouTube's own algorithm, so this source carries
+   the most weight. Channels you subscribe to on YouTube that YTarr doesn't have get their own
+   **Your YouTube subscriptions** list (all of them, with the ones you watch and like most
+   first), so they don't crowd new discoveries out of the recommendations.
    See [Connecting your YouTube account](#connecting-your-youtube-account).
 2. **Your public YouTube profile** (`@handle`): channels in your public playlists.
 3. **What you watch in Plex** (Plex sign-in only): the channels you play most, then channels

@@ -12,27 +12,43 @@ import {
   Loader,
   SimpleGrid,
   Stack,
+  Table,
   Text,
+  TextInput,
   Title,
   Tooltip,
 } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
-import { IconPlus, IconRefresh, IconX } from "@tabler/icons-react";
+import { IconPlus, IconRefresh, IconSearch, IconX } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
+import { useState } from "react";
 import { Link } from "react-router";
 import { api, post, type Recommendation, type Recommendations } from "../api";
 import { useIsAdmin } from "../auth";
 import { useRequestChannel } from "../components/RequestChannelModal";
 import { duration } from "../format";
 
-function RecCard({ rec, admin }: { rec: Recommendation; admin: boolean }) {
+const SUBSCRIBED = "You subscribe on YouTube";
+
+/** Request (or, for admins, add) a recommended channel, and dismiss one. */
+function useRecActions(rec: Recommendation) {
   const qc = useQueryClient();
   const request = useRequestChannel();
   const dismiss = useMutation({
     mutationFn: () => post(`/api/recommendations/${rec.id}/dismiss`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["recommendations"] }),
   });
+  const ask = () =>
+    request.mutate(
+      { channel: rec.channel_id },
+      { onError: (e) => notifications.show({ color: "red", message: e.message }) },
+    );
+  return { request, dismiss, ask };
+}
+
+function RecCard({ rec, admin }: { rec: Recommendation; admin: boolean }) {
+  const { request, dismiss, ask } = useRecActions(rec);
   const yt = `https://www.youtube.com/channel/${rec.channel_id}`;
   return (
     <Card withBorder padding="md">
@@ -106,17 +122,139 @@ function RecCard({ rec, admin }: { rec: Recommendation; admin: boolean }) {
           variant="light"
           leftSection={<IconPlus size={16} />}
           loading={request.isPending}
-          onClick={() =>
-            request.mutate(
-              { channel: rec.channel_id },
-              { onError: (e) => notifications.show({ color: "red", message: e.message }) },
-            )
-          }
+          onClick={ask}
         >
           {admin ? "Add to YTarr" : "Request"}
         </Button>
       </Stack>
     </Card>
+  );
+}
+
+function SubRow({ rec, admin }: { rec: Recommendation; admin: boolean }) {
+  const { request, dismiss, ask } = useRecActions(rec);
+  const other = rec.reasons.filter((r) => r !== SUBSCRIBED);
+  const latest = rec.videos[0];
+  return (
+    <Table.Tr>
+      <Table.Td>
+        <Group wrap="nowrap" gap="sm">
+          <Avatar src={rec.thumb_url} size={36} radius={36} alt="">
+            {rec.name.slice(0, 1)}
+          </Avatar>
+          <div style={{ minWidth: 0 }}>
+            <Anchor
+              href={`https://www.youtube.com/channel/${rec.channel_id}`}
+              target="_blank"
+              rel="noreferrer"
+              fw={500}
+              c="bright"
+              lineClamp={1}
+            >
+              {rec.name}
+            </Anchor>
+            {latest && (
+              <Text size="xs" c="dimmed" lineClamp={1}>
+                Latest: {latest.title}
+              </Text>
+            )}
+          </div>
+        </Group>
+      </Table.Td>
+      <Table.Td visibleFrom="sm">
+        <Group gap={4}>
+          {other.map((r) => (
+            <Badge
+              key={r}
+              size="sm"
+              variant="light"
+              color="grape"
+              style={{ textTransform: "none" }}
+            >
+              {r}
+            </Badge>
+          ))}
+        </Group>
+      </Table.Td>
+      <Table.Td>
+        <Group gap={4} justify="flex-end" wrap="nowrap">
+          <Button
+            size="xs"
+            variant="light"
+            leftSection={<IconPlus size={14} />}
+            loading={request.isPending}
+            onClick={ask}
+          >
+            {admin ? "Add" : "Request"}
+          </Button>
+          <Tooltip label="Not interested">
+            <ActionIcon
+              variant="subtle"
+              color="gray"
+              aria-label="Not interested"
+              loading={dismiss.isPending}
+              onClick={() => dismiss.mutate()}
+            >
+              <IconX size={16} />
+            </ActionIcon>
+          </Tooltip>
+        </Group>
+      </Table.Td>
+    </Table.Tr>
+  );
+}
+
+const SUBS_SHOWN = 25;
+
+function Subscriptions({ subs, admin }: { subs: Recommendation[]; admin: boolean }) {
+  const [filter, setFilter] = useState("");
+  const [all, setAll] = useState(false);
+  if (subs.length === 0) return null;
+  const q = filter.trim().toLowerCase();
+  const matching = q
+    ? subs.filter((s) => s.name.toLowerCase().includes(q) || s.handle?.toLowerCase().includes(q))
+    : subs;
+  const shown = all || q ? matching : matching.slice(0, SUBS_SHOWN);
+  return (
+    <Stack gap="xs">
+      <Group justify="space-between" align="flex-end">
+        <div>
+          <Title order={4}>Your YouTube subscriptions</Title>
+          <Text size="sm" c="dimmed">
+            {subs.length} channel{subs.length === 1 ? "" : "s"} you follow on YouTube that YTarr
+            doesn't have yet, the ones you watch and like most first.
+          </Text>
+        </div>
+        {subs.length > SUBS_SHOWN && (
+          <TextInput
+            placeholder="Find a channel"
+            leftSection={<IconSearch size={14} />}
+            value={filter}
+            onChange={(e) => setFilter(e.currentTarget.value)}
+            w={220}
+          />
+        )}
+      </Group>
+      <Card withBorder padding={0}>
+        <Table verticalSpacing="xs" highlightOnHover>
+          <Table.Tbody>
+            {shown.map((r) => (
+              <SubRow key={r.id} rec={r} admin={admin} />
+            ))}
+          </Table.Tbody>
+        </Table>
+        {shown.length === 0 && (
+          <Text c="dimmed" ta="center" p="md" size="sm">
+            No subscription matches “{filter}”.
+          </Text>
+        )}
+      </Card>
+      {!q && !all && matching.length > SUBS_SHOWN && (
+        <Button variant="subtle" onClick={() => setAll(true)} style={{ alignSelf: "center" }}>
+          Show all {matching.length}
+        </Button>
+      )}
+    </Stack>
   );
 }
 
@@ -205,7 +343,7 @@ export function ForYouPage() {
           <Anchor component={Link} to="/profile" inherit>
             profile
           </Anchor>{" "}
-          to use your YouTube Home feed, subscriptions and history.
+          to use your YouTube Home feed, subscriptions, liked videos and history.
         </Alert>
       )}
 
@@ -229,6 +367,8 @@ export function ForYouPage() {
           ))}
         </SimpleGrid>
       )}
+
+      <Subscriptions subs={d.subscriptions} admin={admin} />
     </Stack>
   );
 }

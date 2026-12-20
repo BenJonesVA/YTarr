@@ -454,6 +454,20 @@ class FakeYouTube:
             _v("s0000000001", CID, "Blender"),  # already in YTarr
             _v("c0000000001", None, "Cee", "@cee"),  # no id: looked up by handle
         ]
+        self.full_subs_page = True  # False: YouTube changed the "All subscriptions" page
+
+    @staticmethod
+    def _ch(ch: str, name: str) -> dict[str, Any]:
+        return {
+            "kind": "channel",
+            "id": ch,
+            "title": name,
+            "channel_id": ch,
+            "channel": name,
+            "handle": None,
+            "thumb": f"https://yt3/{name}.jpg",
+            "url": None,
+        }
 
     async def __call__(self, op: str, **kw: Any) -> Any:
         url = kw.get("url", "")
@@ -464,12 +478,22 @@ class FakeYouTube:
             ch = ids.get(handle) or handle
             return {"id": ch, "name": f"N-{ch[-2:]}", "handle": None, "avatar_url": "https://a"}
         assert op == "feed"
-        if url in (":ytrec", ":ytsubs", ":ythis"):
+        if url.startswith(":") or "/feed/" in url:
             assert kw["user_cookies"] and "SID" in kw["user_cookies"]
         if url == ":ytrec":
             return {"entries": self.home}
         if url == ":ytsubs":
             return {"entries": [_v("d0000000001", cid(14), "Delta"), _v("d2", cid(14), "Delta")]}
+        if url == "https://www.youtube.com/feed/channels":
+            if not self.full_subs_page:
+                raise YtdlpError("Unable to recognize tab page")
+            # Delta also posts in the uploads feed; Foxtrot hasn't uploaded lately.
+            chans = [self._ch(cid(14), "Delta"), self._ch(cid(16), "Foxtrot")]
+            return {"entries": [*chans, self._ch(CID, "Blender")]}
+        if url == ":ytfav":
+            return {
+                "entries": [_v("b0000000002", cid(11), "Beta"), _v("g0000000001", cid(17), "Golf")]
+            }
         if url == ":ythis":
             return {"entries": [_v("s0000000002", CID, "Blender")] * 3}
         if url == "https://www.youtube.com/channel/UCme00000000000000000000/playlists":
@@ -540,8 +564,10 @@ def run(coro: Any) -> Any:
 def test_recommendations_from_every_source(db: Env, net: Net, youtube: FakeYouTube) -> None:
     uid = _seed(net)
     summary = run(recommend.refresh_one(uid))
-    assert summary.startswith("6 channels")
-    # Six look-ups (ids for @cee/@mentioned, avatars for the rest); none for Blender, subscribed.
+    assert summary.startswith("8 channels")
+    assert "3 subs, 2 liked" in summary
+    # Look-ups: ids for @cee/@mentioned, avatars for the rest. None for Blender (in YTarr) or
+    # Delta and Foxtrot (the subscriptions page gave their avatars).
     assert sum(c.startswith("channel_info") for c in youtube.calls) == 6
     assert not any(CID in c for c in youtube.calls if c.startswith("channel_info"))
 
@@ -559,6 +585,11 @@ def test_recommendations_from_every_source(db: Env, net: Net, youtube: FakeYouTu
     assert CID not in by  # already subscribed
     assert "UCme00000000000000000000" not in by  # their own channel
     assert by[cid(14)].reasons == ["You subscribe on YouTube"]
+    assert [v["id"] for v in by[cid(14)].videos] == ["d0000000001", "d2"]  # from the uploads feed
+    assert by[cid(16)].reasons == ["You subscribe on YouTube"]  # quiet: only on the full list
+    assert by[cid(16)].thumb_url == "https://yt3/Foxtrot.jpg"
+    assert "You liked their videos on YouTube" in by[cid(11)].reasons
+    assert by[cid(17)].reasons == ["You liked their videos on YouTube"]
     assert "In your YouTube Home feed (3 videos)" in by[cid(10)].reasons
     assert len(by[cid(10)].videos) == 3
     assert by[cid(10)].score > by[cid(11)].score
@@ -593,6 +624,31 @@ def test_recommendations_from_every_source(db: Env, net: Net, youtube: FakeYouTu
     assert sum(c.startswith("channel_info") for c in youtube.calls) == 6
 
 
+def test_subscriptions_fall_back_to_uploads_feed(db: Env, net: Net, youtube: FakeYouTube) -> None:
+    """If YouTube changes the "All subscriptions" page, recent uploads still find subs."""
+    youtube.full_subs_page = False
+    uid = _seed(net)
+    summary = run(recommend.refresh_one(uid))
+    assert "1 subs, 2 liked" in summary  # Delta, from its uploads
+    with session_scope() as s:
+        by = {
+            r.channel_id: r
+            for r in s.exec(select(Recommendation).where(Recommendation.user_id == uid))
+        }
+        u = s.get(User, uid)
+        assert u and u.yt_feed_error is None  # one page failing isn't an account problem
+    assert by[cid(14)].reasons == ["You subscribe on YouTube"]
+    assert cid(16) not in by
+
+
+def test_subscribed_reason_always_kept() -> None:
+    from collections import Counter
+
+    reasons = Counter({"A": 5, "B": 4, "C": 3, "D": 2, recommend.SUBSCRIBED: 1})
+    text = recommend._reason_text(reasons)
+    assert text[0] == recommend.SUBSCRIBED and len(text) == 4
+
+
 def test_expired_cookies_are_reported(db: Env, net: Net, youtube: FakeYouTube) -> None:
     uid = _seed(net)
     youtube.home = []
@@ -617,6 +673,14 @@ def test_recommendations_api(
             u.recs_refreshed_at = utcnow()
             s.add(u)
             s.add(Recommendation(user_id=uid, channel_id=cid(10), name="Alpha", score=3))
+            sub = Recommendation(
+                user_id=uid,
+                channel_id=cid(11),
+                name="Beta",
+                score=5,
+                reasons=[recommend.SUBSCRIBED],
+            )
+            s.add(sub)
         return "ok"
 
     monkeypatch.setattr(recommend, "refresh_one", fake_refresh)
@@ -625,6 +689,7 @@ def test_recommendations_api(
     assert friend.post("/api/recommendations/refresh").status_code == 202
     body = friend.get("/api/recommendations").json()
     assert [c["name"] for c in body["channels"]] == ["Alpha"] and calls
+    assert [c["name"] for c in body["subscriptions"]] == ["Beta"]
     assert friend.post("/api/recommendations/refresh").status_code == 429  # cooldown
     rec_id = body["channels"][0]["id"]
     assert friend.post(f"/api/recommendations/{rec_id}/dismiss").status_code == 200

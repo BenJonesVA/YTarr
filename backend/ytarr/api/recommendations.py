@@ -25,8 +25,17 @@ def get_recommendations(
         .where(Recommendation.user_id == me.id, col(Recommendation.dismissed).is_(False))
         .order_by(col(Recommendation.score).desc())
     ).all()
+
+    def dto(r: Recommendation) -> dict[str, Any]:
+        return r.model_dump(exclude={"user_id", "dismissed"})
+
+    def subscribed(r: Recommendation) -> bool:
+        return recommend.SUBSCRIBED in (r.reasons or [])
+
     return {
-        "channels": [r.model_dump(exclude={"user_id", "dismissed"}) for r in recs],
+        "channels": [dto(r) for r in recs if not subscribed(r)],
+        # Channels they follow on YouTube that YTarr doesn't have yet.
+        "subscriptions": [dto(r) for r in recs if subscribed(r)],
         "up_next": recommend.up_next(s, me),
         "refreshed_at": me.recs_refreshed_at,
         "refreshing": me.id in recommend.refreshing,
