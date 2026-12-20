@@ -30,6 +30,7 @@ from ytarr.tasks import spawn
 
 log = get_logger(__name__)
 router = APIRouter(prefix="/api/requests", tags=["requests"])
+NO_SUCH_REQUEST = "No such request"
 
 
 def _dto(r: ChannelRequest, user: User | None = None) -> dict[str, Any]:
@@ -177,7 +178,7 @@ async def approve(
     body = body or Decision()
     r = s.get(ChannelRequest, request_id)
     if r is None:
-        raise HTTPException(404, "No such request")
+        raise HTTPException(404, NO_SUCH_REQUEST)
     if r.status != RequestStatus.PENDING:
         raise HTTPException(409, "That request was already decided")
     if not s.get(Channel, r.channel_id):
@@ -210,7 +211,7 @@ def decline(
 ) -> dict[str, Any]:
     r = s.get(ChannelRequest, request_id)
     if r is None:
-        raise HTTPException(404, "No such request")
+        raise HTTPException(404, NO_SUCH_REQUEST)
     if r.status != RequestStatus.PENDING:
         raise HTTPException(409, "That request was already decided")
     r.status, r.decided_at, r.decided_by = RequestStatus.DECLINED, utcnow(), me.username
@@ -228,7 +229,7 @@ def cancel(
     """A user withdraws their pending request; admins can remove any request."""
     r = s.get(ChannelRequest, request_id)
     if r is None or (me.role != Role.ADMIN and r.user_id != me.id):
-        raise HTTPException(404, "No such request")
+        raise HTTPException(404, NO_SUCH_REQUEST)
     if me.role != Role.ADMIN and r.status != RequestStatus.PENDING:
         raise HTTPException(409, "Only pending requests can be withdrawn")
     s.delete(r)

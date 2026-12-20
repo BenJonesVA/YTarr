@@ -24,7 +24,7 @@ function parseCode(raw) {
   if (!m) throw new Error("That isn't a YTarr connection code. Copy it again from your Profile.");
   let data;
   try {
-    data = JSON.parse(atob(m[1].replace(/-/g, "+").replace(/_/g, "/")));
+    data = JSON.parse(atob(m[1].replaceAll("-", "+").replaceAll("_", "/")));
   } catch {
     throw new Error("That connection code is incomplete. Copy it again.");
   }
@@ -81,21 +81,26 @@ $("sync").addEventListener("click", async () => {
     $("status").textContent = e.message;
   }
   btn.disabled = false;
-  render();
+  await render();
 });
 
-$("settings").addEventListener("click", () => {
-  ext.runtime.openOptionsPage();
-  window.close();
-});
-$("open-setup").addEventListener("click", () => {
-  ext.runtime.openOptionsPage();
-  window.close();
-});
+async function openSetup() {
+  try {
+    await ext.runtime.openOptionsPage();
+  } finally {
+    window.close();
+  }
+}
+$("settings").addEventListener("click", openSetup);
+$("open-setup").addEventListener("click", openSetup);
 
 $("forget").addEventListener("click", async () => {
-  await ask("forget");
-  render();
+  try {
+    await ask("forget");
+  } catch (e) {
+    $("status").textContent = e.message;
+  }
+  await render();
 });
 
 $("pair-form").addEventListener("submit", (ev) => {
@@ -129,9 +134,10 @@ $("pair-form").addEventListener("submit", (ev) => {
       err.textContent = e.message;
       err.hidden = false;
     })
-    .finally(render);
+    .then(render)
+    .catch((e) => console.warn("YTarr: couldn't redraw", e));
 });
 
 ext.storage.onChanged.addListener(render);
-render();
+await render();
 if (mode === "setup") $("code").focus();

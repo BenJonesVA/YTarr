@@ -112,15 +112,25 @@ async function forget() {
 ext.runtime.onInstalled.addListener(ensureAlarm);
 ext.runtime.onStartup.addListener(ensureAlarm);
 
-ext.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === SYNC || alarm.name === SOON) sync();
+ext.alarms.onAlarm.addListener(async (alarm) => {
+  if (alarm.name !== SYNC && alarm.name !== SOON) return;
+  try {
+    await sync();
+  } catch (e) {
+    console.warn("YTarr: sending cookies failed", e);
+  }
 });
 
-ext.cookies.onChanged.addListener(({ cookie, cause }) => {
+ext.cookies.onChanged.addListener(async ({ cookie, cause }) => {
   // Signing in or out of YouTube: tell YTarr soon (an alarm survives the worker stopping).
   if (cause === "overwrite" || !SIGN_IN_COOKIES.has(cookie.name)) return;
   if (!cookie.domain.endsWith("youtube.com")) return;
-  settings().then(({ server }) => server && ext.alarms.create(SOON, { delayInMinutes: 1 }));
+  try {
+    const { server } = await settings();
+    if (server) await ext.alarms.create(SOON, { delayInMinutes: 1 });
+  } catch (e) {
+    console.warn("YTarr: couldn't schedule a send", e);
+  }
 });
 
 ext.runtime.onMessage.addListener((msg, _sender, reply) => {

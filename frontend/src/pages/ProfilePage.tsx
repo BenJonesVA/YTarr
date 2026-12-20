@@ -39,18 +39,21 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 /** The connection code the extension takes: this server's address plus the token. */
 function connectionCode(token: string): string {
   const json = JSON.stringify({ s: window.location.origin, t: token });
-  return "ytarr:" + btoa(json).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const b64 = btoa(json).replaceAll("+", "-").replaceAll("/", "_");
+  let end = b64.length;
+  while (b64[end - 1] === "=") end--; // base64url drops the padding
+  return "ytarr:" + b64.slice(0, end);
 }
 
 function ExtensionSetup({
   profile: p,
   onChange,
   onError,
-}: {
+}: Readonly<{
   profile: Profile;
   onChange: (p: Profile) => void;
   onError: (e: Error) => void;
-}) {
+}>) {
   const [code, setCode] = useState<string | null>(null);
   const ext = p.extension;
   const pair = useMutation({

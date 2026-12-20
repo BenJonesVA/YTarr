@@ -47,7 +47,7 @@ function useRecActions(rec: Recommendation) {
   return { request, dismiss, ask };
 }
 
-function RecCard({ rec, admin }: { rec: Recommendation; admin: boolean }) {
+function RecCard({ rec, admin }: Readonly<{ rec: Recommendation; admin: boolean }>) {
   const { request, dismiss, ask } = useRecActions(rec);
   const yt = `https://www.youtube.com/channel/${rec.channel_id}`;
   return (
@@ -131,7 +131,7 @@ function RecCard({ rec, admin }: { rec: Recommendation; admin: boolean }) {
   );
 }
 
-function SubRow({ rec, admin }: { rec: Recommendation; admin: boolean }) {
+function SubRow({ rec, admin }: Readonly<{ rec: Recommendation; admin: boolean }>) {
   const { request, dismiss, ask } = useRecActions(rec);
   const other = rec.reasons.filter((r) => r !== SUBSCRIBED);
   const latest = rec.videos[0];
@@ -206,7 +206,7 @@ function SubRow({ rec, admin }: { rec: Recommendation; admin: boolean }) {
 
 const SUBS_SHOWN = 25;
 
-function Subscriptions({ subs, admin }: { subs: Recommendation[]; admin: boolean }) {
+function Subscriptions({ subs, admin }: Readonly<{ subs: Recommendation[]; admin: boolean }>) {
   const [filter, setFilter] = useState("");
   const [all, setAll] = useState(false);
   if (subs.length === 0) return null;
@@ -258,7 +258,7 @@ function Subscriptions({ subs, admin }: { subs: Recommendation[]; admin: boolean
   );
 }
 
-function UpNext({ items }: { items: Recommendations["up_next"] }) {
+function UpNext({ items }: Readonly<{ items: Recommendations["up_next"] }>) {
   if (items.length === 0) return null;
   return (
     <Stack gap="xs">
