@@ -14,7 +14,6 @@ import {
   Pagination,
   Paper,
   Progress as ProgressBar,
-  SegmentedControl,
   Stack,
   Table,
   Text,
@@ -44,20 +43,35 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
 import { Suspense, lazy, useState } from "react";
-import { useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
 import { api, del, patch, post, type Channel, type Video, type VideoAction } from "../api";
 import { ChannelAvatar } from "../components/ChannelAvatar";
 import { useIsAdmin } from "../auth";
 import { ChannelSettingsModal } from "../components/ChannelSettingsModal";
 import { ACTION_LABEL, canDo, ConfirmDelete, useVideoAction } from "../components/VideoActions";
 import { useLiveProgress } from "../components/Layout";
-import { ago, bytes, date, duration, statusColor } from "../format";
+import { ago, bytes, duration, statusColor } from "../format";
+import { VideoCard, VideoGrid } from "../components/VideoCard";
+import { FilterChip } from "../components/FilterChip";
+import { Section, useFeed } from "./OverviewPage";
 
 const ChannelStats = lazy(() =>
   import("../components/ChannelStats").then((m) => ({ default: m.ChannelStats })),
 );
 
 const PAGE = 50;
+/** Statuses that are routine, shown as plain text so the table isn't a wall of badges. */
+const QUIET = new Set<Video["status"]>(["skipped", "ignored", "deleted", "discovered"]);
+const STATUS_LABEL: Record<Video["status"], string> = {
+  discovered: "Found",
+  skipped: "Skipped",
+  queued: "Queued",
+  downloading: "Downloading",
+  downloaded: "Downloaded",
+  failed: "Failed",
+  deleted: "Deleted",
+  ignored: "Ignored",
+};
 const FILTERS = [
   { value: "", label: "All" },
   { value: "downloaded", label: "Downloaded" },
@@ -98,9 +112,27 @@ function VideoRow({
       )}
       <Table.Td>
         <Group gap={6} wrap="nowrap">
-          <Text size="sm" lineClamp={1} title={v.title}>
-            {v.title || v.id}
-          </Text>
+          {v.status === "downloaded" ? (
+            <Anchor
+              component={Link}
+              to={`/watch/${v.id}`}
+              size="sm"
+              c="bright"
+              lineClamp={1}
+              title={v.title}
+            >
+              {v.title || v.id}
+            </Anchor>
+          ) : (
+            <Text
+              size="sm"
+              lineClamp={1}
+              title={v.title}
+              c={QUIET.has(v.status) ? "dimmed" : undefined}
+            >
+              {v.title || v.id}
+            </Text>
+          )}
           {v.kind !== "video" && (
             <Badge size="xs" variant="outline" color="gray" style={{ flexShrink: 0 }}>
               {v.kind}
@@ -114,12 +146,23 @@ function VideoRow({
         )}
       </Table.Td>
       <Table.Td style={{ whiteSpace: "nowrap" }}>
-        <Tooltip label="Approximate until downloaded" disabled={v.published_exact}>
-          <Text size="sm">
-            {v.published_exact ? "" : "~"}
-            {date(v.published_at)}
+        {v.published_at ? (
+          <Tooltip
+            label={
+              dayjs(v.published_at).format("D MMMM YYYY") +
+              (v.published_exact ? "" : " (approximate until downloaded)")
+            }
+          >
+            <Text size="sm" c="dimmed">
+              {v.published_exact ? "" : "about "}
+              {dayjs(v.published_at).fromNow()}
+            </Text>
+          </Tooltip>
+        ) : (
+          <Text size="sm" c="dimmed">
+            —
           </Text>
-        </Tooltip>
+        )}
       </Table.Td>
       <Table.Td style={{ whiteSpace: "nowrap" }}>
         <Text size="sm">{duration(v.duration)}</Text>
@@ -129,9 +172,15 @@ function VideoRow({
           <ProgressBar value={pct} animated size="lg" />
         ) : (
           <>
-            <Badge color={statusColor[v.status]} variant="light">
-              {v.status}
-            </Badge>
+            {QUIET.has(v.status) ? (
+              <Text size="sm" c="dimmed" span>
+                {STATUS_LABEL[v.status]}
+              </Text>
+            ) : (
+              <Badge color={statusColor[v.status]} variant="light" tt="none">
+                {STATUS_LABEL[v.status]}
+              </Badge>
+            )}
             {v.pinned && (
               <Tooltip label="Kept: cleanup rules never remove it">
                 <IconPinned
@@ -411,11 +460,13 @@ export function ChannelPage() {
         offset: String((page - 1) * PAGE),
       });
       if (status) params.set("status", status);
+      else params.set("hide_skipped", "true");
       if (q) params.set("q", q);
       return api<{ total: number; items: Video[] }>(`/api/channels/${id}/videos?${params}`);
     },
     placeholderData: (prev) => prev,
   });
+  const library = useFeed({ channel_id: id, limit: 4 });
   const togglePause = useMutation({
     mutationFn: (paused: boolean) => patch<Channel>(`/api/channels/${id}`, { paused }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["channels"] }),
@@ -506,7 +557,7 @@ export function ChannelPage() {
             >
               Settings
             </Button>
-            <DeleteChannel channel={c} onDone={() => navigate("/")} />
+            <DeleteChannel channel={c} onDone={() => navigate("/channels")} />
           </Group>
         )}
       </Group>
@@ -520,24 +571,49 @@ export function ChannelPage() {
           Paused: YTarr isn't checking this channel or downloading its queued videos.
         </Alert>
       )}
+      {!!library.data?.total && (
+        <Section
+          title="In your library"
+          sub="Downloaded videos, newest first. Click one to watch it here."
+          link={
+            library.data.total > 4
+              ? { to: `/videos?channel=${c.id}`, label: `See all ${library.data.total}` }
+              : undefined
+          }
+        >
+          <VideoGrid>
+            {library.data.items.map((v) => (
+              <VideoCard key={v.id} video={v} />
+            ))}
+          </VideoGrid>
+        </Section>
+      )}
       <Suspense fallback={null}>
         <ChannelStats id={c.id} />
       </Suspense>
+      <Title order={2} fz={20} fw={700} mt="sm">
+        All known videos
+      </Title>
       <Group justify="space-between">
-        <SegmentedControl
-          data={FILTERS.map((f) => ({
-            ...f,
-            label:
-              f.value && c.counts[f.value as Video["status"]]
-                ? `${f.label} ${c.counts[f.value as Video["status"]]}`
-                : f.label,
-          }))}
-          value={status}
-          onChange={(v) => {
-            setStatus(v);
-            setPage(1);
-          }}
-        />
+        <Group gap={8}>
+          {FILTERS.map((f) => {
+            const n = f.value ? c.counts[f.value as Video["status"]] : undefined;
+            if (f.value && !n) return null;
+            return (
+              <FilterChip
+                key={f.value}
+                active={status === f.value}
+                count={n}
+                onClick={() => {
+                  setStatus(f.value);
+                  setPage(1);
+                }}
+              >
+                {f.label}
+              </FilterChip>
+            );
+          })}
+        </Group>
         <TextInput
           placeholder="Search titles"
           leftSection={<IconSearch size={16} />}
@@ -591,6 +667,21 @@ export function ChannelPage() {
           </Table.Tbody>
         </Table>
       </Table.ScrollContainer>
+      {!status && !q && !!c.counts.skipped && (
+        <Text size="sm" c="dimmed" ta="center">
+          {c.counts.skipped} skipped video{c.counts.skipped === 1 ? " is" : "s are"} hidden.{" "}
+          <Anchor
+            component="button"
+            size="sm"
+            onClick={() => {
+              setStatus("skipped");
+              setPage(1);
+            }}
+          >
+            Show {c.counts.skipped === 1 ? "it" : "them"}
+          </Anchor>
+        </Text>
+      )}
       {videos.data && items.length === 0 && (
         <Text c="dimmed" ta="center" p="lg">
           {q

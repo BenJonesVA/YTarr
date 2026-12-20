@@ -37,7 +37,12 @@ export interface Channel {
   sync_error: string | null;
   counts: Partial<Record<VideoStatus, number>>;
   size_bytes: number;
+  /** Newest downloaded upload. */
   last_upload: string | null;
+  /** Newest upload seen on YouTube, downloaded or not. */
+  last_seen_upload: string | null;
+  latest_video_id: string | null;
+  unwatched: number;
 }
 
 export interface Video {
@@ -67,6 +72,47 @@ export interface Video {
   plex_rating_key: string | null;
   plex_views: number | null;
   plex_last_viewed_at: string | null;
+  /** Seconds into the video where the owner stopped; null when not started or finished. */
+  view_offset: number | null;
+}
+
+/** A video from the library feed: downloaded, with its channel's name. */
+export interface FeedVideo extends Omit<Video, "channel_name"> {
+  channel_name: string | null;
+  is_new: boolean;
+}
+
+export interface FeedPage {
+  total: number;
+  items: FeedVideo[];
+}
+
+export type FeedFilter = "all" | "new" | "continue" | "unwatched" | "shorts" | "lives";
+
+export interface VideoDetail extends FeedVideo {
+  description: string;
+  playable: boolean;
+  subtitles: string[];
+  channel_handle: string | null;
+  channel_has_avatar: boolean;
+}
+
+export interface SearchResult {
+  channels: { id: string; name: string; handle: string | null; has_avatar: boolean }[];
+  videos: FeedVideo[];
+}
+
+export interface Overview {
+  channels: number;
+  downloaded: number;
+  new_this_week: number;
+  leaving_this_week: number;
+  pending_requests: number;
+  last_check: string | null;
+  next_check: string | null;
+  plex: "connected" | "error" | null;
+  ytdlp: string | null;
+  problems: HealthCheck[];
 }
 
 export interface Progress {
@@ -119,6 +165,7 @@ export interface Settings {
   ytdlp_auto_update: boolean;
   cleanup_interval_hours: number;
   cookies_present: boolean;
+  cookies_expire_at: string | null;
 }
 
 export interface SystemInfo {

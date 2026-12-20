@@ -261,6 +261,13 @@ USER_ROUTES = {
     ("GET", "/api/channels/{channel_id}/avatar"),
     ("GET", "/api/channels/{channel_id}/videos"),
     ("GET", "/api/channels/{channel_id}/stats"),
+    ("GET", "/api/videos"),
+    ("GET", "/api/search"),
+    ("GET", "/api/videos/{video_id}"),
+    ("GET", "/api/videos/{video_id}/stream"),
+    ("GET", "/api/videos/{video_id}/thumb"),
+    ("GET", "/api/videos/{video_id}/subtitles/{lang}.vtt"),
+    ("POST", "/api/videos/{video_id}/progress"),  # records nothing for them
     ("GET", "/api/requests"),
     ("POST", "/api/requests"),
     ("DELETE", "/api/requests/{request_id}"),

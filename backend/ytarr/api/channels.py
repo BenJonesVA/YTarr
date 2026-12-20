@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import delete as sa_delete
 from sqlalchemy import func
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from ytarr.auth import require_admin, require_user
 from ytarr.db.models import BackfillMode, Channel, Video, VideoKind, VideoStatus
@@ -106,25 +106,70 @@ def _stats(s: Session) -> dict[str, dict[str, Any]]:
             Video.channel_id, Video.status
         )
     ).all()
+    downloaded = Video.status == VideoStatus.DOWNLOADED
     last = dict(
         s.exec(
             select(Video.channel_id, func.max(Video.published_at))
-            .where(Video.status == VideoStatus.DOWNLOADED)
+            .where(downloaded)
+            .group_by(Video.channel_id)
+        ).all()
+    )
+    # Newest upload YTarr has seen on YouTube, downloaded or not.
+    seen = dict(
+        s.exec(
+            select(Video.channel_id, func.max(Video.published_at))
+            .where(Video.kind != VideoKind.UPCOMING)
+            .group_by(Video.channel_id)
+        ).all()
+    )
+    # The newest downloaded video, for the card's thumbnail (SQLite returns the row of the max).
+    latest = {
+        cid: vid
+        for cid, vid, _ in s.exec(
+            select(Video.channel_id, Video.id, func.max(Video.published_at))
+            .where(downloaded)
+            .group_by(Video.channel_id)
+        ).all()
+    }
+    unwatched = dict(
+        s.exec(
+            select(Video.channel_id, func.count())
+            .where(downloaded, (col(Video.plex_views).is_(None)) | (Video.plex_views == 0))
             .group_by(Video.channel_id)
         ).all()
     )
     out: dict[str, dict[str, Any]] = {}
     for cid, st, n, size in rows:
-        d = out.setdefault(cid, {"counts": {}, "size_bytes": 0, "last_upload": last.get(cid)})
+        d = out.setdefault(
+            cid,
+            {
+                **_EMPTY,
+                "counts": {},
+                "last_upload": last.get(cid),
+                "last_seen_upload": seen.get(cid),
+                "latest_video_id": latest.get(cid),
+                "unwatched": unwatched.get(cid, 0),
+            },
+        )
         d["counts"][st] = n
         if st == VideoStatus.DOWNLOADED:
             d["size_bytes"] += size or 0
     return out
 
 
+_EMPTY: dict[str, Any] = {
+    "counts": {},
+    "size_bytes": 0,
+    "last_upload": None,
+    "last_seen_upload": None,
+    "latest_video_id": None,
+    "unwatched": 0,
+}
+
+
 def _dto(ch: Channel, stats: dict[str, Any] | None = None) -> dict[str, Any]:
     d = ch.model_dump(exclude={"avatar_url", "banner_url"})
-    d.update(stats or {"counts": {}, "size_bytes": 0, "last_upload": None})
+    d.update(stats or {**_EMPTY, "counts": {}})
     return d
 
 
@@ -347,6 +392,7 @@ def channel_videos(
     status: VideoStatus | None = None,
     kind: VideoKind | None = None,
     q: str | None = Query(None, max_length=200),
+    hide_skipped: bool = False,
     limit: int = Query(100, le=500),
     offset: int = 0,
     s: Session = Depends(get_session),
@@ -356,6 +402,8 @@ def channel_videos(
         query = query.where(Video.status == status)
     if kind:
         query = query.where(Video.kind == kind)
+    if hide_skipped:
+        query = query.where(Video.status != VideoStatus.SKIPPED)
     if q and q.strip():
         term = q.strip()
         query = query.where(

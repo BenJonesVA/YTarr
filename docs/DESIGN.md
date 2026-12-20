@@ -230,6 +230,25 @@ folder (`folder_name` column), so nothing moves and Plex doesn't see a new show.
   featured channels, so "related channels" come from mentions and playlists instead. A handle
   alone can't reach someone's subscriptions or likes (private by default); that needs cookies.
 
+**Watching in YTarr.** The spec ruled out an in-app player; we now have one, because the owner
+wanted to watch here as well as in Plex. Plex is still the main player. The browser plays the
+library file directly from `GET /api/videos/{id}/stream`, which answers Range requests so seeking
+works. Nothing is transcoded, so MKV, or AV1 on Safari, may not play; the page then explains why
+and offers the file and Plex. Subtitles are converted from SRT to WebVTT on the fly.
+- **Watch state belongs to the Plex owner.** Plex's `viewOffset` is stored as `video.view_offset`.
+  The in-app player reports its position for the admin only, every 15 s and on pause or leave.
+  Past 90 % it counts as watched. Each report is passed on to Plex (`/:/progress`,
+  `/:/scrobble`) when the video has a rating key. Other users' viewing is not recorded, since
+  their Plex accounts aren't ours to write to.
+- **"New"** means downloaded in the last 24 hours and not watched, rather than uploaded recently:
+  it marks what's new to the library.
+
+**Overview.** The admin's home page (`/`). Channels moved to `/channels`. It brings together the
+overview summary (`GET /api/overview`), the library feed (`GET /api/videos` with filters `new`,
+`continue`, `unwatched`, `shorts`, `lives`, plus a channel and a title search), Leaving soon, the
+queue and the health checks. A health check also warns 14 days before the uploaded cookies'
+YouTube sign-in expires, using the earliest expiry among the sign-in cookies.
+
 ## Phases
 
 1. **Downloader core + minimal UI**: done.
@@ -244,3 +263,6 @@ folder (`folder_name` column), so nothing moves and Plex doesn't see a new show.
    encrypted cookies, "For you" recommendations and an "Up next" list: done.
 6. **Notifications and stats**: Apprise notifications with per-target events, grouped bursts
    and health-change alerts; a Stats page and per-channel stats: done.
+7. **Overview and player**: the new look (theme, grouped sidebar), an Overview home page, a
+   Videos library with search, an in-app player that resumes and syncs progress with Plex, and
+   a warning before cookies expire: done.

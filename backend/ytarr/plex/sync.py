@@ -78,14 +78,15 @@ def _ts(v: Any) -> datetime | None:
 
 async def sync_watch(plex: Plex, cfg: PlexSettings) -> dict[str, int]:
     """Pull watch state for every episode; videos Plex doesn't have are reset to unknown."""
-    seen: dict[str, tuple[str, int, datetime | None]] = {}
+    seen: dict[str, tuple[str, int, datetime | None, int | None]] = {}
     async for m in plex.episodes(cfg.section_id or ""):
         for media in m.get("Media", []):
             for part in media.get("Part", []):
                 vid = video_id_from_path(part.get("file") or "")
                 if vid:
                     views = int(m.get("viewCount") or 0)
-                    seen[vid] = (str(m["ratingKey"]), views, _ts(m.get("lastViewedAt")))
+                    offset = int(m.get("viewOffset") or 0) // 1000 or None
+                    seen[vid] = (str(m["ratingKey"]), views, _ts(m.get("lastViewedAt")), offset)
     changed = watched = 0
     with session_scope() as s:
         rows = s.exec(
@@ -94,11 +95,12 @@ async def sync_watch(plex: Plex, cfg: PlexSettings) -> dict[str, int]:
             )
         ).all()
         for v in rows:
-            key, views, last = seen.get(v.id, (None, None, None))
+            key, views, last, offset = seen.get(v.id, (None, None, None, None))
             if views:
                 watched += 1
-            if (v.plex_rating_key, v.plex_views, v.plex_last_viewed_at) != (key, views, last):
-                v.plex_rating_key, v.plex_views, v.plex_last_viewed_at = key, views, last
+            state = (key, views, last, offset)
+            if (v.plex_rating_key, v.plex_views, v.plex_last_viewed_at, v.view_offset) != state:
+                v.plex_rating_key, v.plex_views, v.plex_last_viewed_at, v.view_offset = state
                 s.add(v)
                 changed += 1
     if changed:

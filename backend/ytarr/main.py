@@ -25,6 +25,7 @@ from ytarr.api import (
     stats,
     system,
     users,
+    videos,
 )
 from ytarr.config import Env, get_env
 from ytarr.db.session import init_engine
@@ -84,6 +85,8 @@ def create_app() -> FastAPI:
         https_only=False,
     )
     for r in (
+        # Before queue_routes: its POST /api/videos/{id}/{action} would swallow /progress.
+        videos.router,
         auth_routes.router,
         channels.router,
         cleanup.router,
