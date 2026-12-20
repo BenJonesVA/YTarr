@@ -43,7 +43,14 @@ class Env(BaseSettings):
         return self.config_dir / "tmp"
 
     def ensure_dirs(self) -> None:
-        for d in (self.config_dir, self.media_dir, self.ytdlp_dir, self.temp_dir):
+        for d in (
+            self.config_dir,
+            self.media_dir,
+            self.ytdlp_dir,
+            self.temp_dir,
+            self.config_dir / "home",
+            self.config_dir / "cache",
+        ):
             d.mkdir(parents=True, exist_ok=True)
 
     def secret_key(self) -> str:

@@ -15,10 +15,11 @@ from defusedxml import ElementTree
 from ytarr.services.youtube_urls import is_video_id
 
 FEED_URL = "https://www.youtube.com/feeds/videos.xml?channel_id={channel_id}"
+# XML namespace identifiers, not URLs that get fetched; the spec fixes them as http://.
 _NS = {
-    "atom": "http://www.w3.org/2005/Atom",
-    "yt": "http://www.youtube.com/xml/schemas/2015",
-    "media": "http://search.yahoo.com/mrss/",
+    "atom": "http://www.w3.org/2005/Atom",  # NOSONAR
+    "yt": "http://www.youtube.com/xml/schemas/2015",  # NOSONAR
+    "media": "http://search.yahoo.com/mrss/",  # NOSONAR
 }
 
 

@@ -6,9 +6,9 @@ services:
     restart: unless-stopped
     ports:
       - "${YTARR_PORT:-8484}:8484"
+    # The host user:group that should own /config and downloaded files.
+    user: "${PUID:-1000}:${PGID:-1000}"
     environment:
-      PUID: "${PUID:-1000}"    # host user that should own downloaded files
-      PGID: "${PGID:-1000}"
       TZ: "${TZ:-UTC}"
     volumes:
       - "${YTARR_CONFIG_PATH:-./config}:/config"   # database, cookies, yt-dlp updates

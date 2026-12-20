@@ -31,9 +31,8 @@ services:
     restart: unless-stopped
     ports:
       - "8484:8484"
+    user: "1000:1000"   # host uid:gid that should own config and downloaded files
     environment:
-      PUID: "1000"   # the host user that should own downloaded files
-      PGID: "1000"
       TZ: "America/New_York"
     volumes:
       - ./config:/config        # database, cookies, yt-dlp updates
@@ -55,8 +54,8 @@ Until images are published, build locally: `docker compose up -d --build` from t
 | `/config` | `ytarr.db` (SQLite), `cookies.txt`, `ytdlp/` (self-updated yt-dlp), `secret.key` |
 | `/media` | `YouTube/<Channel> [youtube-<id>]/…` (the folder name is configurable in Settings) |
 
-YTarr changes ownership of `/config` to `PUID:PGID` on start. It never changes ownership of
-`/media`, so make sure that user can write there.
+The container never runs as root. Both folders must be writable by the `user:` you set (run
+`id` on the host to find your uid and gid).
 
 ## File layout
 
@@ -108,7 +107,6 @@ Everything except the paths below is set in the web UI (**Settings**).
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `PUID` / `PGID` | `1000` | Owner of downloaded files (Docker) |
 | `YTARR_CONFIG_DIR` | `/config` | Database, cookies, yt-dlp |
 | `YTARR_MEDIA_DIR` | `/media` | Media root |
 | `YTARR_PORT` | `8484` | HTTP port |
