@@ -37,6 +37,9 @@ class AppSettings(BaseModel):
     sleep_requests_seconds: float = Field(1.0, ge=0, le=30)
     rate_limit: str | None = Field(None, description="e.g. 5M; empty for unlimited")
 
+    # Cleanup rules
+    cleanup_interval_hours: int = Field(24, ge=1, le=168)
+
     # yt-dlp
     ytdlp_auto_update: bool = True
 

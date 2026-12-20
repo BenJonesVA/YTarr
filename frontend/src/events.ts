@@ -26,6 +26,7 @@ export function useLiveEvents(): Record<string, Progress> {
         qc.invalidateQueries({ queryKey: ["activity"] });
         qc.invalidateQueries({ queryKey: ["jobs"] });
         qc.invalidateQueries({ queryKey: ["health"] });
+        qc.invalidateQueries({ queryKey: ["cleanup"] });
       }, 400);
     };
     es.onmessage = (msg) => {

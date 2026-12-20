@@ -17,6 +17,7 @@ JOBS: dict[str, str] = {
     "rss": "Check RSS feeds",
     "full_sync": "Full channel sync",
     "ytdlp_update": "yt-dlp update check",
+    "cleanup": "Cleanup rules",
 }
 running: set[str] = set()
 

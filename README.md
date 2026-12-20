@@ -5,7 +5,7 @@ new uploads, downloads them with [yt-dlp](https://github.com/yt-dlp/yt-dlp), and
 Plex shows each channel as a TV show: the channel avatar is the poster, one season per year, and
 each video is an episode.
 
-> **Status:** Phase 2 (full UI). Cleanup rules and Plex integration are coming; see
+> **Status:** Phase 3 (cleanup rules). Plex integration is coming; see
 > [SPEC.md](SPEC.md) and [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Features (so far)
@@ -27,6 +27,11 @@ each video is an episode.
 - Activity log with filters; a System page with health checks, scheduled jobs (with "Run now"),
   yt-dlp version and disk space
 - Live progress in the web UI; single admin login
+- Cleanup rules, Maintainerr-style: build conditions in the UI (age, days since download,
+  duration, size, title, Short/livestream, channel, position in channel, channel size, free disk
+  space) with nested all/any groups, and preview what a rule picks before saving it. Matched
+  videos show as "Leaving soon" for a grace period first. "Keep" protects a video from every
+  rule. New rules start as dry runs, and a log records every file cleanup removed.
 
 ## Install (Docker)
 

@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.interval import IntervalTrigger
 
 from ytarr.db.session import session_scope
-from ytarr.services import poller, ytdlp_manager
+from ytarr.services import cleanup, jobs, poller, ytdlp_manager
 from ytarr.services import settings as settings_svc
 
 scheduler = AsyncIOScheduler(
@@ -37,13 +39,30 @@ def configure() -> None:
         replace_existing=True,
     )
 
+    hours = app.cleanup_interval_hours
+    scheduler.add_job(
+        cleanup.scheduled_run,
+        IntervalTrigger(hours=hours, start_date=_cleanup_start(hours), jitter=300),
+        id="cleanup",
+        replace_existing=True,
+    )
+
+
+def _cleanup_start(hours: int) -> datetime:
+    """Continue the interval from the last run, so frequent restarts don't keep postponing it."""
+    now = datetime.now(UTC)
+    last = jobs.last_runs().get("cleanup", {}).get("finished_at")
+    first = now + timedelta(minutes=5)
+    if last:
+        due = datetime.fromisoformat(last) + timedelta(hours=hours)
+        first = max(first, due)
+    return first - timedelta(hours=hours)  # IntervalTrigger's first fire is start + interval
+
 
 def start() -> None:
     configure()
     scheduler.start()
     # Kick a first pass shortly after boot.
-    from datetime import UTC, datetime, timedelta
-
     soon = datetime.now(UTC)
     scheduler.add_job(
         ytdlp_manager.scheduled_check,

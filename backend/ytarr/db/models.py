@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from enum import StrEnum
+from typing import Any
 
 from sqlalchemy import Column, Index, UniqueConstraint
 from sqlalchemy.types import JSON, DateTime, TypeDecorator
@@ -127,9 +128,41 @@ class Video(SQLModel, table=True):
     ytdlp_version: str | None = None
 
     # Cleanup (phase 3)
-    pinned: bool = False
-    leaving_at: datetime | None = Field(default=None, sa_type=UTCDateTime)
+    pinned: bool = False  # never matched by cleanup rules
+    leaving_at: datetime | None = Field(default=None, sa_type=UTCDateTime)  # "Leaving soon"
+    leaving_rule_id: int | None = None  # the rule group that marked it (no FK: rules can go)
     removed_reason: str | None = None
+
+
+class RuleGroup(SQLModel, table=True):
+    """A cleanup rule: conditions picking downloaded videos to delete after a grace period."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    name: str
+    enabled: bool = True
+    dry_run: bool = True  # only report what would happen
+    channel_ids: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    conditions: dict[str, Any] = Field(sa_column=Column(JSON, nullable=False))
+    grace_days: int = 7
+    created_at: datetime = Field(default_factory=utcnow, sa_type=UTCDateTime)
+    updated_at: datetime = Field(default_factory=utcnow, sa_type=UTCDateTime)
+    last_run_at: datetime | None = Field(default=None, sa_type=UTCDateTime)
+    last_matched: int = 0
+    last_matched_bytes: int = 0
+
+
+class CleanupEvent(SQLModel, table=True):
+    """One video removed by a cleanup rule. Kept after the rule or channel is gone."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    ts: datetime = Field(default_factory=utcnow, sa_type=UTCDateTime, index=True)
+    video_id: str
+    channel_id: str
+    channel_name: str
+    title: str
+    rule_id: int | None = None
+    rule_name: str
+    bytes_freed: int = 0
 
 
 class Setting(SQLModel, table=True):

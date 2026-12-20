@@ -7,8 +7,10 @@ import { Layout } from "./components/Layout";
 import { ActivityPage } from "./pages/ActivityPage";
 import { ChannelPage } from "./pages/ChannelPage";
 import { ChannelsPage } from "./pages/ChannelsPage";
+import { CleanupPage } from "./pages/CleanupPage";
 import { LoginPage } from "./pages/LoginPage";
 import { QueuePage } from "./pages/QueuePage";
+import { RuleEditorPage } from "./pages/RuleEditorPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { SystemPage } from "./pages/SystemPage";
 
@@ -25,6 +27,8 @@ const router = createBrowserRouter([
       { index: true, element: <ChannelsPage /> },
       { path: "channels/:id", element: <ChannelPage /> },
       { path: "queue", element: <QueuePage /> },
+      { path: "cleanup", element: <CleanupPage /> },
+      { path: "cleanup/rules/:id", element: <RuleEditorPage /> },
       { path: "activity", element: <ActivityPage /> },
       { path: "system", element: <SystemPage /> },
       { path: "settings", element: <SettingsPage /> },

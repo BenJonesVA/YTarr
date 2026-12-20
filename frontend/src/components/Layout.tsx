@@ -4,6 +4,7 @@ import {
   IconActivity,
   IconDownload,
   IconHeartbeat,
+  IconHourglass,
   IconLogout,
   IconSettings,
   IconVideo,
@@ -13,6 +14,7 @@ import { createContext, useContext } from "react";
 import { NavLink as RouterLink, Outlet, useLocation } from "react-router";
 import { api, post, type Progress, type QueueState } from "../api";
 import { useLiveEvents } from "../events";
+import { useLeaving } from "../pages/CleanupPage";
 import { useHealth } from "../pages/SystemPage";
 
 const LiveContext = createContext<Record<string, Progress>>({});
@@ -29,6 +31,7 @@ export function Layout() {
     refetchInterval: 30_000,
   });
   const health = useHealth();
+  const leaving = useLeaving();
   const problems = (health.data ?? []).filter((c) => c.level !== "info");
   const active = Object.keys(progress).length;
   const queued = queue.data?.queued_total ?? 0;
@@ -46,6 +49,14 @@ export function Layout() {
       icon: IconDownload,
       match: (p: string) => p === "/queue",
       badge: active + queued || null,
+    },
+    {
+      to: "/cleanup",
+      label: "Cleanup",
+      icon: IconHourglass,
+      match: (p: string) => p.startsWith("/cleanup"),
+      badge: leaving.data?.count || null,
+      badgeColor: "yellow",
     },
     {
       to: "/activity",
