@@ -211,6 +211,13 @@ export function SettingsPage() {
             value={form.sleep_requests_seconds}
             onChange={num("sleep_requests_seconds")}
           />
+          <NumberInput
+            label="Run cleanup rules every (hours)"
+            min={1}
+            max={168}
+            value={form.cleanup_interval_hours}
+            onChange={num("cleanup_interval_hours")}
+          />
           <TextInput
             label="Bandwidth limit"
             placeholder="unlimited, or e.g. 5M"

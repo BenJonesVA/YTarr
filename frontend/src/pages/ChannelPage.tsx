@@ -29,6 +29,9 @@ import {
   IconDots,
   IconDownload,
   IconEyeOff,
+  IconPin,
+  IconPinned,
+  IconPinnedOff,
   IconPlayerPause,
   IconPlayerPlay,
   IconRefresh,
@@ -38,20 +41,13 @@ import {
   IconTrash,
 } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import dayjs from "dayjs";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
-import {
-  api,
-  del,
-  patch,
-  post,
-  type BulkResult,
-  type Channel,
-  type Video,
-  type VideoAction,
-} from "../api";
+import { api, del, patch, post, type Channel, type Video, type VideoAction } from "../api";
 import { ChannelAvatar } from "../components/ChannelAvatar";
 import { ChannelSettingsModal } from "../components/ChannelSettingsModal";
+import { ACTION_LABEL, canDo, ConfirmDelete, useVideoAction } from "../components/VideoActions";
 import { useLiveProgress } from "../components/Layout";
 import { ago, bytes, date, duration, statusColor } from "../format";
 
@@ -65,87 +61,6 @@ const FILTERS = [
   { value: "ignored", label: "Ignored" },
   { value: "deleted", label: "Deleted" },
 ];
-
-const ACTION_LABEL: Record<VideoAction, string> = {
-  download: "Download",
-  redownload: "Re-download",
-  delete: "Delete files",
-  ignore: "Ignore",
-};
-
-/** Which actions make sense for a video in this state (the server enforces the same rules). */
-export function canDo(v: Video, a: VideoAction): boolean {
-  switch (a) {
-    case "download":
-      return !["downloaded", "downloading", "queued"].includes(v.status);
-    case "redownload":
-    case "delete":
-      return v.status === "downloaded";
-    case "ignore":
-      return !["downloaded", "ignored"].includes(v.status);
-  }
-}
-
-function useVideoAction() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ ids, action }: { ids: string[]; action: VideoAction }) =>
-      post<BulkResult>("/api/videos/bulk", { ids, action }),
-    onSuccess: (r, { action }) => {
-      qc.invalidateQueries({ queryKey: ["videos"] });
-      qc.invalidateQueries({ queryKey: ["channels"] });
-      qc.invalidateQueries({ queryKey: ["queue"] });
-      const freed = action === "delete" && r.freed_bytes ? `, ${bytes(r.freed_bytes)} freed` : "";
-      const skipped = r.skipped.length
-        ? ` (${r.skipped.length} skipped: ${r.skipped[0].reason})`
-        : "";
-      notifications.show({
-        color: r.done ? "teal" : "orange",
-        message: `${ACTION_LABEL[action]}: ${r.done} video(s)${freed}${skipped}`,
-      });
-    },
-    onError: (e) => notifications.show({ color: "red", message: (e as Error).message }),
-  });
-}
-
-function ConfirmDelete({
-  count,
-  size,
-  opened,
-  onClose,
-  onConfirm,
-}: {
-  count: number;
-  size: number;
-  opened: boolean;
-  onClose: () => void;
-  onConfirm: () => void;
-}) {
-  return (
-    <Modal opened={opened} onClose={onClose} title={`Delete ${count} video file(s)?`}>
-      <Stack>
-        <Text size="sm">
-          This removes {bytes(size)} from disk. The video{count === 1 ? "" : "s"} won't be
-          downloaded again automatically; use Download to get {count === 1 ? "it" : "them"} back.
-        </Text>
-        <Group justify="flex-end">
-          <Button variant="default" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button
-            color="red"
-            onClick={() => {
-              onConfirm();
-              onClose();
-            }}
-          >
-            Delete
-          </Button>
-        </Group>
-      </Stack>
-    </Modal>
-  );
-}
 
 function VideoRow({
   v,
@@ -207,9 +122,30 @@ function VideoRow({
             <Badge color={statusColor[v.status]} variant="light">
               {v.status}
             </Badge>
+            {v.pinned && (
+              <Tooltip label="Kept: cleanup rules never remove it">
+                <IconPinned
+                  size={14}
+                  style={{ marginLeft: 6, verticalAlign: "middle" }}
+                  color="var(--mantine-color-yellow-5)"
+                />
+              </Tooltip>
+            )}
+            {v.leaving_at && (
+              <Tooltip label={`Files deleted ${dayjs(v.leaving_at).format("YYYY-MM-DD HH:mm")}`}>
+                <Text size="xs" c="yellow">
+                  Leaving {dayjs(v.leaving_at).fromNow()}
+                </Text>
+              </Tooltip>
+            )}
             {v.skip_reason && (
               <Text size="xs" c="dimmed">
                 {v.skip_reason}
+              </Text>
+            )}
+            {v.status === "deleted" && v.removed_reason?.startsWith("rule:") && (
+              <Text size="xs" c="dimmed">
+                cleanup {v.removed_reason}
               </Text>
             )}
           </>
@@ -232,6 +168,12 @@ function VideoRow({
               <>
                 <Menu.Item leftSection={<IconReload size={14} />} onClick={() => run("redownload")}>
                   Re-download
+                </Menu.Item>
+                <Menu.Item
+                  leftSection={v.pinned ? <IconPinnedOff size={14} /> : <IconPin size={14} />}
+                  onClick={() => run(v.pinned ? "unpin" : "pin")}
+                >
+                  {v.pinned ? "Stop keeping" : "Keep (never clean up)"}
                 </Menu.Item>
                 <Menu.Item leftSection={<IconTrash size={14} />} color="red" onClick={openConfirm}>
                   Delete file
@@ -295,7 +237,7 @@ function BulkBar({ selected, onClear }: { selected: Video[]; onClear: () => void
           <Text size="sm" fw={500} px="xs">
             {selected.length} selected
           </Text>
-          {(["download", "redownload", "ignore"] as VideoAction[]).map((a) => (
+          {(["download", "redownload", "pin", "ignore"] as VideoAction[]).map((a) => (
             <Button
               key={a}
               size="xs"

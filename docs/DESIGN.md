@@ -103,15 +103,41 @@ folder (`folder_name` column), so nothing moves and Plex doesn't see a new show.
 - **Deletes:** only the exact files recorded for a video are deleted, and only inside the media
   root.
 
+**Cleanup rules.**
+- **Format:** a rule is a tree of all/any groups and conditions, stored as JSON on `RuleGroup`.
+  It's validated by the same Pydantic schema the API uses: known property, an operator that fits
+  its type, a value of the right type, a valid regex, at most 4 levels deep. Empty groups aren't
+  allowed, so a rule can't match everything by accident.
+- **Oldest first, counting picks as gone:** candidates (downloaded, not kept) are walked oldest
+  first. Each pick is subtracted from its channel's size and added to free disk space before the
+  next video is tested. That makes "channel size more than 50 GB" and "free space less than
+  100 GB" mean "remove the oldest until that's no longer true", with no separate "free space"
+  rule type.
+- **Several rules:** live rules run in id order on one shared picture of the disk, so two
+  overlapping size rules don't both remove the same gigabytes. Dry-run rules run afterwards on a
+  copy and change nothing. The editor's preview runs one rule on its own, so it can differ from a
+  real run when rules overlap.
+- **Grace period:** a pick gets `leaving_at = now + grace_days` and `leaving_rule_id`. Files
+  go on the first run after that time, but only if a live rule still picks the video. Anything
+  that stops matching, is kept, or is deleted or re-downloaded by hand loses the mark. Changing a
+  rule's grace period restarts the countdown for the videos it marked.
+- **When marks change:** saving or deleting a rule, or un-keeping a video, runs a pass that
+  only updates marks (`delete=False`), so the UI is current at once. Deleting files happens only
+  in the scheduled job or its "Run now".
+- **Unmounted media:** if the media folder looks unmounted, the run refuses to start, and the
+  System page shows the failure.
+- **Schedule:** the job runs every `cleanup_interval_hours` (24 by default). The interval
+  continues from the last run, so frequent restarts don't keep postponing it.
+- **Records:** a deleted video's row stays with status `deleted` and `removed_reason`
+  "rule: <name>", so it's never downloaded again. `CleanupEvent` keeps a log that outlives the
+  rule and the channel.
+
 ## Phases
 
 1. **Downloader core + minimal UI**: done.
 2. **Full UI**: per-channel settings, video actions, activity/health, Takeout import: done.
-3. **Cleanup rules (Maintainerr-style)**:
-   - Rule groups with AND/OR conditions in the UI.
-   - Matched videos are shown as "Leaving soon" for a grace period before deletion.
-   - Pinned videos are never deleted.
-   - New rules start in dry-run mode.
+3. **Cleanup rules (Maintainerr-style)**: rule builder with nested all/any groups, live
+   preview, "Leaving soon" grace period, Keep (pin), dry runs, cleanup log: done.
 4. **Plex**:
    - Library refresh and path mapping.
    - Watch-state rule conditions and a "Leaving soon" collection.

@@ -92,6 +92,17 @@ def run_checks(s: Session, *, scheduler_running: bool) -> list[dict[str, Any]]:
                 Check("warning", "scheduler", "New uploads haven't been checked for a while")
             )
 
+    last_cleanup = jobs.last_runs().get("cleanup")
+    if last_cleanup and not last_cleanup.get("ok"):
+        out.append(
+            Check(
+                "warning",
+                "cleanup",
+                f"The last cleanup run failed: {last_cleanup.get('error')}",
+                "/cleanup",
+            )
+        )
+
     errors = s.exec(
         select(func.count()).where(Channel.sync_error != None, Channel.terminated == False)  # noqa: E711, E712
     ).one()

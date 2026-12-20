@@ -204,7 +204,7 @@ def test_system_health_jobs_and_activity_filters(client: TestClient) -> None:
     checks = client.get("/api/system/health").json()
     assert any(c["source"] == "youtube" and c["level"] == "info" for c in checks)  # no cookies
     jobs_ = client.get("/api/system/jobs").json()
-    assert {j["id"] for j in jobs_} == {"rss", "full_sync", "ytdlp_update"}
+    assert {j["id"] for j in jobs_} == {"rss", "full_sync", "ytdlp_update", "cleanup"}
     assert client.post("/api/system/jobs/nope/run").status_code == 404
     with session_scope() as s:
         activity.record(s, "download", "ok")

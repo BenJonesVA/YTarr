@@ -60,6 +60,10 @@ export interface Video {
   attempts: number;
   next_attempt_at: string | null;
   error: string | null;
+  pinned: boolean;
+  leaving_at: string | null;
+  leaving_rule_id: number | null;
+  removed_reason: string | null;
 }
 
 export interface Progress {
@@ -110,6 +114,7 @@ export interface Settings {
   sleep_requests_seconds: number;
   rate_limit: string | null;
   ytdlp_auto_update: boolean;
+  cleanup_interval_hours: number;
   cookies_present: boolean;
 }
 
@@ -182,7 +187,7 @@ export const patch = <T>(path: string, body: unknown) =>
   api<T>(path, { method: "PATCH", body: JSON.stringify(body) });
 export const del = <T>(path: string) => api<T>(path, { method: "DELETE" });
 
-export type VideoAction = "download" | "redownload" | "delete" | "ignore";
+export type VideoAction = "download" | "redownload" | "delete" | "ignore" | "pin" | "unpin";
 
 export interface ChannelChanges {
   queue: number;
@@ -225,4 +230,72 @@ export interface ImportRow {
   id: string;
   name: string;
   subscribed: boolean;
+}
+
+// ---- cleanup rules ----
+
+export type PropType = "number" | "text" | "bool" | "channel";
+
+export interface RuleProp {
+  id: string;
+  label: string;
+  type: PropType;
+  unit: string;
+  help: string;
+}
+
+export interface RuleCatalog {
+  properties: RuleProp[];
+  operators: Record<PropType, Record<string, string>>;
+}
+
+export interface RuleCond {
+  type: "cond";
+  prop: string;
+  op: string;
+  value: number | string | boolean | string[] | null;
+}
+
+export interface RuleNode {
+  type: "group";
+  match: "all" | "any";
+  items: (RuleCond | RuleNode)[];
+}
+
+export interface RuleInput {
+  name: string;
+  enabled: boolean;
+  dry_run: boolean;
+  channel_ids: string[];
+  grace_days: number;
+  conditions: RuleNode;
+}
+
+export interface Rule extends RuleInput {
+  id: number;
+  created_at: string;
+  updated_at: string;
+  last_run_at: string | null;
+  last_matched: number;
+  last_matched_bytes: number;
+  leaving_count: number;
+  leaving_bytes: number;
+}
+
+export interface VideoList {
+  count: number;
+  bytes: number;
+  items: (Video & { rule_name?: string | null })[];
+}
+
+export interface CleanupEvent {
+  id: number;
+  ts: string;
+  video_id: string;
+  channel_id: string;
+  channel_name: string;
+  title: string;
+  rule_id: number | null;
+  rule_name: string;
+  bytes_freed: number;
 }

@@ -15,7 +15,7 @@ from ytarr.api.channels import video_dto
 from ytarr.auth import require_user
 from ytarr.db.models import ActivityEvent, Channel, Video, VideoStatus
 from ytarr.db.session import get_session
-from ytarr.services import activity, hub, videos
+from ytarr.services import activity, cleanup, hub, videos
 from ytarr.services.queue import queue
 from ytarr.services.ytdlp import paused_until
 
@@ -114,10 +114,14 @@ def bulk(body: Bulk, s: Session = Depends(get_session)) -> dict[str, Any]:
             videos.Action.REDOWNLOAD: "Queued for re-download",
             videos.Action.DELETE: "Deleted files of",
             videos.Action.IGNORE: "Ignored",
+            videos.Action.PIN: "Keeping",
+            videos.Action.UNPIN: "Stopped keeping",
         }[body.action]
         extra = f" ({freed / 1e9:.1f} GB freed)" if body.action == videos.Action.DELETE else ""
         activity.record(s, "video", f"{verb} {done} video(s){extra}")
     s.commit()
+    if done and body.action in (videos.Action.PIN, videos.Action.UNPIN):
+        cleanup.refresh_marks()
     return {"done": done, "skipped": skipped, "freed_bytes": freed}
 
 
@@ -131,6 +135,9 @@ def video_action(
     except videos.NotAllowed as e:
         raise HTTPException(409, str(e)) from e
     s.commit()
+    if action == videos.Action.UNPIN:
+        cleanup.refresh_marks()  # it may match a rule again
+        s.refresh(v)
     return video_dto(v) | {"freed_bytes": freed}
 
 
