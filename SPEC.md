@@ -2,6 +2,11 @@
 
 Project name: **YTarr**.
 
+> **The goals below are what count; the design suggestions are not binding.** Decisions that
+> differ from this spec are recorded in [docs/DESIGN.md](docs/DESIGN.md). Added goal: automatic
+> cleanup of old videos using Maintainerr-style rules set up in the UI (phase 3). Plex
+> integration moved to the last phase.
+
 ## Goal
 
 A Sonarr/Radarr-style app for YouTube. I subscribe to channels in a web UI, it automatically

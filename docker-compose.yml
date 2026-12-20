@@ -1,0 +1,15 @@
+services:
+  ytarr:
+    image: ghcr.io/benjonesva/ytarr:latest
+    build: .
+    container_name: ytarr
+    restart: unless-stopped
+    ports:
+      - "${YTARR_PORT:-8484}:8484"
+    environment:
+      PUID: "${PUID:-1000}"    # host user that should own downloaded files
+      PGID: "${PGID:-1000}"
+      TZ: "${TZ:-UTC}"
+    volumes:
+      - "${YTARR_CONFIG_PATH:-./config}:/config"   # database, cookies, yt-dlp updates
+      - "${YTARR_MEDIA_PATH:-./media}:/media"      # videos land in /media/YouTube
