@@ -5,8 +5,7 @@ new uploads, downloads them with [yt-dlp](https://github.com/yt-dlp/yt-dlp), and
 Plex shows each channel as a TV show: the channel avatar is the poster, one season per year, and
 each video is an episode.
 
-> **Status:** Phase 3 (cleanup rules). Plex integration is coming; see
-> [SPEC.md](SPEC.md) and [docs/DESIGN.md](docs/DESIGN.md).
+> **Status:** Phase 4 (Plex). See [SPEC.md](SPEC.md) and [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Features (so far)
 
@@ -32,6 +31,9 @@ each video is an episode.
   space) with nested all/any groups, and preview what a rule picks before saving it. Matched
   videos show as "Leaving soon" for a grace period first. "Keep" protects a video from every
   rule. New rules start as dry runs, and a log records every file cleanup removed.
+- Plex (optional): scans a channel's folder as soon as videos arrive or go, reads what you've
+  watched so rules can use it, keeps a "Leaving soon" collection, and serves Plex the channel
+  and video details as a custom metadata provider
 
 ## Install (Docker)
 
@@ -87,8 +89,8 @@ The container never runs as root. Both folders must be writable by the `user:` y
 - **Episode** = `MMDD` + a two-digit number for that day (`e111001` = Nov 10, first upload). Plex's
   plain date-based naming merges two uploads from the same day into one episode; this scheme
   can't, and it still sorts by upload date. Numbers are assigned once and never change.
-- The `[youtube-<channel id>]` and `[<video id>]` tags let YTarr (and, later, its Plex metadata
-  provider) match files reliably. Don't rename them.
+- The `[youtube-<channel id>]` and `[<video id>]` tags let YTarr and its Plex metadata provider
+  match files reliably. Don't rename them.
 
 ## Run natively (development, macOS or Linux)
 
@@ -130,9 +132,37 @@ Logs never contain the admin password, cookies, or tokens.
 
 ## Plex
 
-Coming in a later phase: library refresh after downloads, and a custom metadata provider so Plex
-shows titles, descriptions, and thumbnails straight from YTarr. Step-by-step Plex setup will be
-documented here once that phase has been tested against a real server.
+1. In Plex, create a **TV Shows** library on YTarr's `YouTube` folder (as Plex sees it, e.g.
+   `/data/YouTube` if Plex mounts the media volume at `/data`).
+2. In YTarr, open **Plex**. Enter the Plex URL, then **Sign in with Plex** (or paste an
+   `X-Plex-Token`). **Connect and list libraries**, pick the library, check the folder path,
+   turn on **Use Plex** and save.
+
+YTarr then:
+
+- **Scans** just the channel's folder after a download or delete, a few seconds later.
+- **Reads watch history** (the server owner's) every hour, matching Plex items to videos by the
+  `[video id]` in the file name. Cleanup rules gain **Watched in Plex**, **Plex play count** and
+  **Days since watched in Plex**. Videos Plex hasn't scanned yet never match these.
+- **Keeps a "Leaving Soon" collection** in that library with the videos cleanup rules will
+  delete, and removes it when nothing is leaving.
+
+### Metadata provider
+
+Without it, Plex shows file names and embedded titles. With it, Plex gets channel descriptions,
+avatars and banners, upload dates, video descriptions and thumbnails from YTarr, offline. It
+needs a Plex Media Server with custom metadata providers (tested on 1.43.6).
+
+1. On YTarr's **Plex** page, set **YTarr's address, as Plex sees it** if Plex reaches YTarr
+   differently from your browser (e.g. `http://ytarr:8484` on a shared Docker network). Save.
+2. Click **Add to Plex**. This registers the provider and creates an agent called **YTarr**.
+   (By hand: Plex **Settings → Metadata Agents → Add Provider** with the provider URL, then
+   **Add Agent** with YTarr as its primary provider.)
+3. In Plex, edit the library, and under **Advanced** set the agent to **YTarr**. Then
+   **Refresh All Metadata**.
+
+The provider URL contains a secret, because Plex can't log in. **Make a new URL** replaces it
+(then click **Add to Plex** again).
 
 ## Credits
 

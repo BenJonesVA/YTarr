@@ -18,6 +18,7 @@ from sqlmodel import Session, select
 from ytarr.config import get_env
 from ytarr.db.models import Channel, Video
 from ytarr.logs import get_logger
+from ytarr.plex import changes as plex_changes
 from ytarr.services.settings import AppSettings
 
 log = get_logger(__name__)
@@ -129,6 +130,7 @@ def finalize_files(
             main = dst
     if main is None:
         raise RuntimeError("download finished but no media file was produced")
+    plex_changes.touched(str(main.relative_to(media_root)))
     return Finalized(rel_path=str(main.relative_to(media_root)), files=moved, size_bytes=size)
 
 
@@ -153,6 +155,7 @@ def delete_paths(rels: list[str]) -> int:
             freed += p.stat().st_size
             p.unlink()
             parents.add(p.parent)
+            plex_changes.touched(rel)
         except FileNotFoundError:
             pass
     for d in parents:

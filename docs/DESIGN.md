@@ -132,14 +132,41 @@ folder (`folder_name` column), so nothing moves and Plex doesn't see a new show.
   "rule: <name>", so it's never downloaded again. `CleanupEvent` keeps a log that outlives the
   rule and the channel.
 
+**Plex.**
+- **Settings** live in their own row (`plex`), apart from the app settings, because they hold the
+  token. The API never returns the token or the provider secret's raw value except inside the
+  provider URL; logs mask both.
+- **Scans:** `library.finalize_files` and `library.delete_paths` note changed paths
+  (`plex/changes.py`, no imports, cheap to call). A 15-second job maps them to channel folders
+  as Plex sees them (`library_path` + the channel folder) and asks for one partial scan per
+  folder, so a burst of downloads costs one scan.
+- **Watch state:** the `plex_sync` job lists every episode in the section (paged) and matches
+  `Part.file` to videos by the `[video id]` in the name, so path mapping can't break it. Videos
+  not found are reset to unknown (`plex_views = None`), and the rule engine never matches
+  unknown values. Turning Plex off or switching library forgets watch state, so rules can't act
+  on stale data. Only the owner's state is read (the token's account).
+- **Collection:** mirrors videos with `leaving_at` that have a Plex rating key. Cleanup runs,
+  keeps and deletes flag it dirty; the 15-second job then adds and removes the difference, and
+  deletes the collection when it would be empty. The hourly sync also reconciles it.
+- **Metadata provider** (`/plex-provider/{secret}`, outside the login): identifier
+  `tv.plex.agents.custom.ytarr`; a channel is a show (`c-<channel id>`), a year a season
+  (`s-<year>-<channel id>`), a video an episode (`v-<video id>`). Only downloaded videos are
+  listed. Matching uses the `[video id]` or `[youtube-<channel id>]` in the file name Plex sends,
+  then falls back to title plus season and episode numbers, or the air date. Image URLs point
+  back at the provider (`/images/...`), built from the address Plex used, so Plex fetches
+  artwork from local files. Plex's scanner reads `s2026e111001` as season 2026, episode 111001,
+  so the numbering needed no change.
+- **"Add to Plex"** uses the endpoints Plex Web uses: `POST /media/providers/metadata?uri=`, and
+  `POST /media/providers/metadata/group?title=&primaryIdentifier=` for the agent. Switching a
+  library's agent is left to the user in Plex, since it re-matches their library.
+
 ## Phases
 
 1. **Downloader core + minimal UI**: done.
 2. **Full UI**: per-channel settings, video actions, activity/health, Takeout import: done.
 3. **Cleanup rules (Maintainerr-style)**: rule builder with nested all/any groups, live
    preview, "Leaving soon" grace period, Keep (pin), dry runs, cleanup log: done.
-4. **Plex**:
-   - Library refresh and path mapping.
-   - Watch-state rule conditions and a "Leaving soon" collection.
-   - Custom Metadata Provider at `/plex-provider`.
+4. **Plex**: partial scans with path mapping, watch-state rule conditions, a "Leaving soon"
+   collection, plex.tv sign-in, and a custom metadata provider with one-click "Add to Plex":
+   done.
 5. **Notifications and stats.**

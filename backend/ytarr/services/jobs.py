@@ -18,6 +18,7 @@ JOBS: dict[str, str] = {
     "full_sync": "Full channel sync",
     "ytdlp_update": "yt-dlp update check",
     "cleanup": "Cleanup rules",
+    "plex_sync": "Plex sync",
 }
 running: set[str] = set()
 

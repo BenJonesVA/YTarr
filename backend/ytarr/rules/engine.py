@@ -95,6 +95,12 @@ def value(prop: str, v: Video, lib: Library, state: State, now: datetime) -> Any
             return v.kind == VideoKind.SHORT
         case "is_live":
             return v.kind == VideoKind.LIVE
+        case "plex_watched":
+            return None if v.plex_views is None else v.plex_views > 0
+        case "plex_views":
+            return v.plex_views
+        case "plex_watched_days":
+            return _days(now, v.plex_last_viewed_at)
     raise KeyError(prop)
 
 

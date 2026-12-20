@@ -6,6 +6,7 @@ import {
   IconHeartbeat,
   IconHourglass,
   IconLogout,
+  IconDeviceTv,
   IconSettings,
   IconVideo,
 } from "@tabler/icons-react";
@@ -71,6 +72,12 @@ export function Layout() {
       match: (p: string) => p === "/system",
       badge: problems.length || null,
       badgeColor: problems.some((c) => c.level === "error") ? "red" : "orange",
+    },
+    {
+      to: "/plex",
+      label: "Plex",
+      icon: IconDeviceTv,
+      match: (p: string) => p === "/plex",
     },
     {
       to: "/settings",

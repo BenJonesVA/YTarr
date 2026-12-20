@@ -12,10 +12,11 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
 from ytarr import __version__, scheduler
-from ytarr.api import auth_routes, channels, cleanup, queue_routes, system
+from ytarr.api import auth_routes, channels, cleanup, plex, queue_routes, system
 from ytarr.config import Env, get_env
 from ytarr.db.session import init_engine
 from ytarr.logs import get_logger, setup_logging
+from ytarr.plex import provider as plex_provider
 from ytarr.services.queue import queue
 
 log = get_logger(__name__)
@@ -73,6 +74,8 @@ def create_app() -> FastAPI:
         auth_routes.router,
         channels.router,
         cleanup.router,
+        plex.router,
+        plex_provider.router,
         queue_routes.router,
         system.router,
     ):
@@ -88,7 +91,7 @@ def _mount_spa(app: FastAPI, static: Path) -> None:
 
     @app.get("/{path:path}", include_in_schema=False)
     async def spa(path: str, request: Request) -> FileResponse:
-        if path.startswith("api/"):
+        if path.startswith(("api/", "plex-provider/")):
             raise HTTPException(404)
         candidate = (static / path).resolve()
         if path and candidate.is_file() and static.resolve() in candidate.parents:

@@ -15,6 +15,7 @@ from sqlmodel import Session, col, select
 from ytarr.db.models import Channel, CleanupEvent, RuleGroup, Video, VideoStatus, utcnow
 from ytarr.db.session import session_scope
 from ytarr.logs import get_logger
+from ytarr.plex import changes as plex_changes
 from ytarr.rules import engine
 from ytarr.rules.schema import Group
 from ytarr.services import activity, hub, jobs, library
@@ -114,6 +115,8 @@ def run(s: Session, *, delete: bool = True, now: datetime | None = None) -> Resu
 
     if delete and (res.deleted or res.marked or res.unmarked):
         activity.record(s, "cleanup", f"Cleanup: {res.summary()}")
+    if res.marked or res.unmarked or res.deleted or stale:
+        plex_changes.leaving_changed()
     if res.marked or res.unmarked or res.deleted:
         hub.publish({"type": "video"})
     return res

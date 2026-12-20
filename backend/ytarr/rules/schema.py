@@ -24,6 +24,7 @@ class Prop:
     type: PropType
     unit: str = ""
     help: str = ""
+    group: str = "Video"
 
 
 PROPS: dict[str, Prop] = {
@@ -39,6 +40,7 @@ PROPS: dict[str, Prop] = {
             "number",
             "",
             "1 is the channel's newest downloaded video. 'More than 10' keeps the newest 10.",
+            group="Library",
         ),
         Prop(
             "channel_size_gb",
@@ -47,6 +49,7 @@ PROPS: dict[str, Prop] = {
             "GB",
             "Checked oldest video first, counting the ones already picked as gone, so "
             "'more than 50' removes old videos until the channel is under 50 GB.",
+            group="Library",
         ),
         Prop(
             "disk_free_gb",
@@ -55,11 +58,37 @@ PROPS: dict[str, Prop] = {
             "GB",
             "Checked oldest video first across all channels in scope, counting the ones "
             "already picked as gone, so 'less than 100' frees space until 100 GB is free.",
+            group="Library",
         ),
         Prop("title", "Title", "text", "", "Text tests ignore case."),
         Prop("channel", "Channel", "channel"),
         Prop("is_short", "Is a Short", "bool"),
         Prop("is_live", "Is a livestream", "bool"),
+        Prop(
+            "plex_watched",
+            "Watched in Plex",
+            "bool",
+            "",
+            "From the Plex owner's account. Videos Plex hasn't scanned yet never match.",
+            group="Plex",
+        ),
+        Prop(
+            "plex_views",
+            "Plex play count",
+            "number",
+            "plays",
+            "Completed plays by the Plex owner. Videos Plex hasn't scanned yet never match.",
+            group="Plex",
+        ),
+        Prop(
+            "plex_watched_days",
+            "Days since watched in Plex",
+            "number",
+            "days",
+            "Days since the Plex owner last finished it. Never-watched videos don't match; "
+            "combine with 'Watched in Plex is false' to catch those.",
+            group="Plex",
+        ),
     )
 }
 

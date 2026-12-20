@@ -12,6 +12,7 @@ from sqlmodel import Session, select
 
 from ytarr.config import get_env
 from ytarr.db.models import Channel, Video, VideoStatus, utcnow
+from ytarr.plex import config as plex_config
 from ytarr.services import jobs, library, ytdlp_manager
 from ytarr.services import settings as settings_svc
 from ytarr.services.ytdlp import paused_until
@@ -102,6 +103,11 @@ def run_checks(s: Session, *, scheduler_running: bool) -> list[dict[str, Any]]:
                 "/cleanup",
             )
         )
+
+    plex = plex_config.load(s)
+    last_plex = jobs.last_runs().get("plex_sync")
+    if plex.configured and last_plex and not last_plex.get("ok"):
+        out.append(Check("warning", "plex", f"Plex sync failed: {last_plex.get('error')}", "/plex"))
 
     errors = s.exec(
         select(func.count()).where(Channel.sync_error != None, Channel.terminated == False)  # noqa: E711, E712
