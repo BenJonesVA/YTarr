@@ -35,6 +35,7 @@ import {
   IconPinned,
   IconPinnedOff,
   IconPlayerPause,
+  IconPlus,
   IconPlayerPlay,
   IconRefresh,
   IconReload,
@@ -503,7 +504,9 @@ function NotDownloaded({
     ? "Looking up older videos on YouTube…"
     : c.listed_all_at
       ? `Every video on the channel, checked ${ago(c.listed_all_at)}.`
-      : "Only the channel's newest uploads are listed so far.";
+      : c.followed
+        ? "Only the channel's newest uploads are listed so far."
+        : "Look up the channel's videos to pick more to download.";
   return (
     <Section
       title="Not downloaded yet"
@@ -588,7 +591,9 @@ function NotDownloaded({
             ? "No titles match."
             : c.listing_all
               ? "Nothing yet. This fills in as YTarr finds videos."
-              : "You have everything YTarr has found. Use Find older videos to look further back."}
+              : c.listed_all_at
+                ? "You have every video on the channel."
+                : "You have everything YTarr has found. Use Find older videos to look further back."}
         </Text>
       )}
       {total > items.length && (
@@ -642,6 +647,18 @@ export function ChannelPage() {
     mutationFn: (paused: boolean) => patch<Channel>(`/api/channels/${id}`, { paused }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["channels"] }),
   });
+  const follow = useMutation({
+    mutationFn: () => patch<Channel>(`/api/channels/${id}`, { followed: true }),
+    onSuccess: (ch) => {
+      qc.invalidateQueries({ queryKey: ["channels"] });
+      notifications.show({
+        color: "teal",
+        title: `Following ${ch.name}`,
+        message: "New uploads will download from now on.",
+      });
+    },
+    onError: (e) => notifications.show({ color: "red", message: (e as Error).message }),
+  });
   const sync = useMutation({
     mutationFn: () => post(`/api/channels/${id}/sync`),
     onSuccess: () =>
@@ -689,8 +706,8 @@ export function ChannelPage() {
                 {c.handle ?? c.id}
               </Anchor>
               <Text size="sm" c="dimmed">
-                · {c.counts.downloaded ?? 0} downloaded · {bytes(c.size_bytes)} · checked{" "}
-                {ago(c.last_rss_at ?? c.last_sync_at)}
+                · {c.counts.downloaded ?? 0} downloaded · {bytes(c.size_bytes)} ·{" "}
+                {c.followed ? `checked ${ago(c.last_rss_at ?? c.last_sync_at)}` : "not followed"}
               </Text>
             </Group>
             {overrides.length > 0 && (
@@ -706,21 +723,35 @@ export function ChannelPage() {
         </Group>
         {manage && (
           <Group>
-            <Button
-              variant="default"
-              leftSection={<IconRefresh size={16} />}
-              loading={sync.isPending}
-              onClick={() => sync.mutate()}
-            >
-              Check now
-            </Button>
-            <Button
-              variant="default"
-              leftSection={c.paused ? <IconPlayerPlay size={16} /> : <IconPlayerPause size={16} />}
-              onClick={() => togglePause.mutate(!c.paused)}
-            >
-              {c.paused ? "Resume" : "Pause"}
-            </Button>
+            {c.followed ? (
+              <>
+                <Button
+                  variant="default"
+                  leftSection={<IconRefresh size={16} />}
+                  loading={sync.isPending}
+                  onClick={() => sync.mutate()}
+                >
+                  Check now
+                </Button>
+                <Button
+                  variant="default"
+                  leftSection={
+                    c.paused ? <IconPlayerPlay size={16} /> : <IconPlayerPause size={16} />
+                  }
+                  onClick={() => togglePause.mutate(!c.paused)}
+                >
+                  {c.paused ? "Resume" : "Pause"}
+                </Button>
+              </>
+            ) : (
+              <Button
+                leftSection={<IconPlus size={16} />}
+                loading={follow.isPending}
+                onClick={() => follow.mutate()}
+              >
+                Follow
+              </Button>
+            )}
             <Button
               variant="default"
               leftSection={<IconSettings size={16} />}
@@ -735,6 +766,12 @@ export function ChannelPage() {
       {c.sync_error && (
         <Alert color={c.terminated ? "red" : "orange"} title="Last sync failed">
           {c.sync_error}
+        </Alert>
+      )}
+      {!c.followed && (
+        <Alert color="grape" variant="light">
+          You added this channel for single videos, so YTarr isn't checking it for new uploads.
+          {manage && " Follow it to download new uploads as they come out."}
         </Alert>
       )}
       {c.paused && !c.terminated && (
@@ -759,7 +796,9 @@ export function ChannelPage() {
           </VideoGrid>
         </Section>
       )}
-      {c.initial_sync_done && <NotDownloaded channel={c} manage={manage} acts={admin} />}
+      {(c.initial_sync_done || !c.followed) && (
+        <NotDownloaded channel={c} manage={manage} acts={admin} />
+      )}
       <Suspense fallback={null}>
         <ChannelStats id={c.id} />
       </Suspense>

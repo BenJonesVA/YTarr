@@ -66,6 +66,7 @@ OVERRIDES = (
 
 class ChannelPatch(BaseModel):
     paused: bool | None = None
+    followed: bool | None = None
     max_height: int | None = Field(None, ge=144, le=4320)
     container: str | None = Field(None, pattern="^(mp4|mkv)$")
     include_shorts: bool | None = None
@@ -265,14 +266,20 @@ def patch_channel(
         validate_pattern(body.title_exclude)
     except InvalidPattern as e:
         raise HTTPException(422, str(e)) from e
+    follows = body.followed and not ch.followed
     for k, v in body.model_dump(exclude={"clear"}, exclude_unset=True).items():
         if v is not None or k == "backfill_value":
             setattr(ch, k, v)
     for k in body.clear:
         setattr(ch, k, None)
+    if follows:  # first sync as a new subscription: its back catalogue follows the backfill
+        ch.initial_sync_done = False
+        activity.record(s, "channel", f"Subscribed to {ch.name}", channel_id=ch.id)
     s.add(ch)
     s.commit()
     queue.wake()
+    if follows:
+        spawn(poller.sync_one(ch.id))
     return _dto(ch, _stats(s).get(ch.id)) | {"changes": _preview(s, ch.id)}
 
 
@@ -303,7 +310,7 @@ def apply_changes(channel_id: str, s: Session = Depends(get_session)) -> dict[st
     """Re-apply the channel's filters and backfill to videos already found. If the backfill
     reaches further back than what was listed, list the channel deeper first (background)."""
     ch = s.get(Channel, channel_id) or _404()
-    if not ch.initial_sync_done:
+    if ch.followed and not ch.initial_sync_done:
         raise HTTPException(409, "Wait for the channel's first sync to finish")
     if channel_svc.needs_deeper_listing(s, channel_id):
         spawn(_rescan(channel_id))
@@ -327,7 +334,7 @@ def list_all(channel_id: str, s: Session = Depends(get_session)) -> dict[str, bo
     """Find every video the channel has ever posted (background). Nothing new is queued
     except uploads newer than any already known; the rest can be downloaded by hand."""
     ch = s.get(Channel, channel_id) or _404()
-    if not ch.initial_sync_done:
+    if ch.followed and not ch.initial_sync_done:
         raise HTTPException(409, "Wait for the channel's first sync to finish")
     if ch.terminated:
         raise HTTPException(409, "This channel no longer exists on YouTube")
@@ -393,7 +400,9 @@ def delete_channel(
 
 @router.post("/{channel_id}/sync", status_code=202, dependencies=admin)
 def sync_channel(channel_id: str, s: Session = Depends(get_session)) -> dict[str, bool]:
-    s.get(Channel, channel_id) or _404()
+    ch = s.get(Channel, channel_id) or _404()
+    if not ch.followed:
+        raise HTTPException(409, f"Follow {ch.name} first to check it for new videos")
     spawn(poller.sync_one(channel_id))
     return {"ok": True}
 

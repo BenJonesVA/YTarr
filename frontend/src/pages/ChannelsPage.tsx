@@ -43,6 +43,7 @@ const FILTERS: Record<string, { label: string; test: (c: Channel) => boolean }> 
   all: { label: "All", test: () => true },
   unwatched: { label: "Unwatched", test: (c) => c.unwatched > 0 },
   paused: { label: "Paused", test: (c) => c.paused },
+  single: { label: "Single videos", test: (c) => !c.followed },
   error: { label: "Problems", test: (c) => !!c.sync_error || c.terminated },
 };
 
@@ -51,6 +52,9 @@ function StatusBadge({ c }: { c: Channel }) {
   if (c.terminated) return <Badge color="red">Gone from YouTube</Badge>;
   if (c.sync_error) return <Badge color="orange">Sync error</Badge>;
   if (c.paused) return <Badge color="gray">Paused</Badge>;
+  if (!c.followed) {
+    return <Badge color="grape">{pending ? `${pending} queued` : "Single videos"}</Badge>;
+  }
   if (!c.initial_sync_done) return <Badge color="blue">Syncing…</Badge>;
   if (pending) return <Badge color="blue">{pending} queued</Badge>;
   return null;
@@ -114,7 +118,9 @@ function ChannelCard({ channel: c }: { channel: Channel }) {
             <Text fz={13} c="dimmed" lineClamp={1}>
               {downloaded
                 ? `${downloaded} video${downloaded === 1 ? "" : "s"} · ${bytes(c.size_bytes)}`
-                : "Waiting for new uploads"}
+                : c.followed
+                  ? "Waiting for new uploads"
+                  : "Not followed"}
             </Text>
             <Text fz={12} c="dimmed">
               {c.last_seen_upload
@@ -192,16 +198,18 @@ export function ChannelsPage() {
       {all.length > 0 && (
         <Group justify="space-between" gap="sm">
           <Group gap={8}>
-            {Object.entries(FILTERS).map(([key, f]) => (
-              <FilterChip
-                key={key}
-                active={show === key}
-                count={all.filter(f.test).length}
-                onClick={() => setParam("f", key, "all")}
-              >
-                {f.label}
-              </FilterChip>
-            ))}
+            {Object.entries(FILTERS)
+              .filter(([key, f]) => key !== "single" || show === key || all.some(f.test))
+              .map(([key, f]) => (
+                <FilterChip
+                  key={key}
+                  active={show === key}
+                  count={all.filter(f.test).length}
+                  onClick={() => setParam("f", key, "all")}
+                >
+                  {f.label}
+                </FilterChip>
+              ))}
           </Group>
           <Group gap="sm" w={{ base: "100%", sm: "auto" }} wrap="nowrap">
             <TextInput

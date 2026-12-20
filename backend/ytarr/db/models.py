@@ -84,6 +84,8 @@ class Channel(SQLModel, table=True):
     backfill_value: str | None = None  # N for last_n, ISO date for since
 
     paused: bool = False
+    # False for a channel added only for one-off videos: never checked for new uploads.
+    followed: bool = True
     terminated: bool = False
     initial_sync_done: bool = False
     added_at: datetime = Field(default_factory=utcnow, sa_type=UTCDateTime)
