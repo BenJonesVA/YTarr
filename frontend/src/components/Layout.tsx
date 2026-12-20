@@ -174,8 +174,16 @@ export function Layout() {
     qc.invalidateQueries({ queryKey: ["auth"] });
   };
 
+  // "/" is the Overview for admins and redirects regular users to For you.
   const brand = (
-    <Group gap={10} wrap="nowrap">
+    <Group
+      gap={10}
+      wrap="nowrap"
+      renderRoot={(props) => (
+        <RouterLink to="/" onClick={close} aria-label="YTarr home" {...props} />
+      )}
+      style={{ color: "inherit", textDecoration: "none" }}
+    >
       <img src="/favicon.svg" width={30} height={30} alt="" />
       <Text fw={800} fz={18} style={{ letterSpacing: "-0.02em" }}>
         YTarr
