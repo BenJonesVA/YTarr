@@ -19,7 +19,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { api, type Channel } from "../api";
-import { useIsAdmin } from "../auth";
+import { useCan } from "../auth";
 import { AddChannelModal } from "../components/AddChannelModal";
 import { ChannelAvatar } from "../components/ChannelAvatar";
 import { FilterChip } from "../components/FilterChip";
@@ -131,7 +131,7 @@ function ChannelCard({ channel: c }: { channel: Channel }) {
 }
 
 export function ChannelsPage() {
-  const admin = useIsAdmin();
+  const admin = useCan("channels");
   const [opened, { open, close }] = useDisclosure(false);
   const [importOpen, importModal] = useDisclosure(false);
   const [search, setSearch] = useState("");

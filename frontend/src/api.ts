@@ -1,3 +1,4 @@
+import type { Perm } from "./auth";
 // Typed client for the YTarr API.
 
 export type VideoStatus =
@@ -43,6 +44,10 @@ export interface Channel {
   last_seen_upload: string | null;
   latest_video_id: string | null;
   unwatched: number;
+  /** When every video on the channel was last listed, not just the newest. */
+  listed_all_at: string | null;
+  /** A full listing is running now. */
+  listing_all: boolean;
 }
 
 export interface Video {
@@ -405,6 +410,9 @@ export interface UserRow {
   id: number;
   name: string;
   role: "admin" | "user";
+  role_id: number | null;
+  role_name: string;
+  permissions: Perm[];
   thumb: string | null;
   plex: boolean;
   plex_username: string | null;
@@ -422,6 +430,19 @@ export interface UserRow {
   invited_at: string | null;
 }
 
+export interface CustomRole {
+  id: number;
+  name: string;
+  permissions: Perm[];
+  /** How many people have it. */
+  users: number;
+}
+
+export interface RolesState {
+  catalog: { key: Perm; label: string; description: string }[];
+  roles: CustomRole[];
+}
+
 export interface PlexFriend {
   id: number;
   username: string;
@@ -434,6 +455,9 @@ export interface Profile {
   id: number;
   name: string;
   role: "admin" | "user";
+  role_id: number | null;
+  role_name: string;
+  permissions: Perm[];
   thumb: string | null;
   plex: boolean;
   auto_approve: boolean;

@@ -8,8 +8,17 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 from sqlmodel import Session, col, func, select
 
+from ytarr import permissions
 from ytarr.auth import require_admin, require_user, user_dto
-from ytarr.db.models import ChannelRequest, Recommendation, RequestStatus, Role, User, utcnow
+from ytarr.db.models import (
+    ChannelRequest,
+    CustomRole,
+    Recommendation,
+    RequestStatus,
+    Role,
+    User,
+    utcnow,
+)
 from ytarr.db.session import get_session
 from ytarr.plex import config as plex_config
 from ytarr.plex import tv
@@ -61,7 +70,17 @@ class Invite(BaseModel):
     plex: str = Field(min_length=2, max_length=200, description="Plex username or email")
     plex_id: int | None = Field(None, description="From the Plex friends list, when known")
     role: Role = Role.USER
+    role_id: int | None = None
     auto_approve: bool = False
+
+
+def _check_role_id(s: Session, role: Role, role_id: int | None) -> int | None:
+    """Admins don't carry a custom role; a regular user's must exist."""
+    if role == Role.ADMIN or role_id is None:
+        return None
+    if s.get(CustomRole, role_id) is None:
+        raise HTTPException(422, "No such role")
+    return role_id
 
 
 @router.post("/users/invite", status_code=201)
@@ -84,6 +103,7 @@ def invite(
     u = User(
         username=who,
         role=body.role,
+        role_id=_check_role_id(s, body.role, body.role_id),
         auto_approve=body.auto_approve,
         plex_id=body.plex_id,
         plex_username=None if email else who,
@@ -126,6 +146,8 @@ async def plex_friends(s: Session = Depends(get_session)) -> list[dict[str, Any]
 
 class UserPatch(BaseModel):
     role: Role | None = None
+    # With role "user": the custom role to give them, or null for none. Ignored when left out.
+    role_id: int | None = None
     auto_approve: bool | None = None
 
 
@@ -147,12 +169,99 @@ def patch_user(
         if u.role == Role.ADMIN and _admins(s) <= 1:
             raise HTTPException(409, "YTarr needs at least one admin")
         u.role = body.role
-        activity.record(s, "users", f"{me.username} made {u.username} {body.role.value}")
+    if body.role is not None or "role_id" in body.model_fields_set:
+        before = permissions.role_name(s, u)
+        u.role_id = _check_role_id(s, u.role, body.role_id)
+        after = permissions.role_name(s, u)
+        if after != before:
+            activity.record(s, "users", f"{me.username} made {u.username} {after}")
     if body.auto_approve is not None:
         u.auto_approve = body.auto_approve
     s.add(u)
     s.commit()
     return _admin_dto(u, 0)
+
+
+# ---- admin: custom roles ----
+
+
+class RoleIn(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+    permissions: list[str] = Field(default_factory=list, max_length=20)
+
+
+def _role_dto(r: CustomRole, users: int) -> dict[str, Any]:
+    return {"id": r.id, "name": r.name, "permissions": r.permissions, "users": users}
+
+
+def _save_role(s: Session, r: CustomRole, body: RoleIn) -> None:
+    name = body.name.strip()
+    if name.lower() in ("admin", "user"):
+        raise HTTPException(409, f"{name} is a built-in role")
+    clash = s.exec(select(CustomRole).where(func.lower(CustomRole.name) == name.lower())).first()
+    if clash is not None and clash.id != r.id:
+        raise HTTPException(409, f"There's already a role called {clash.name}")
+    r.name, r.permissions = name, permissions.clean(body.permissions)
+    s.add(r)
+
+
+@router.get("/roles", dependencies=[Depends(require_admin)])
+def list_roles(s: Session = Depends(get_session)) -> dict[str, Any]:
+    counts = dict(
+        s.exec(
+            select(User.role_id, func.count())
+            .where(col(User.role_id).is_not(None), User.role == Role.USER)
+            .group_by(col(User.role_id))
+        ).all()
+    )
+    roles = s.exec(select(CustomRole).order_by(func.lower(CustomRole.name))).all()
+    return {
+        "catalog": permissions.CATALOG,
+        "roles": [_role_dto(r, counts.get(r.id, 0)) for r in roles],
+    }
+
+
+@router.post("/roles", status_code=201)
+def create_role(
+    body: RoleIn, me: User = Depends(require_admin), s: Session = Depends(get_session)
+) -> dict[str, Any]:
+    r = CustomRole(name="")
+    _save_role(s, r, body)
+    activity.record(s, "users", f"{me.username} created the {r.name} role")
+    s.commit()
+    s.refresh(r)
+    return _role_dto(r, 0)
+
+
+@router.put("/roles/{role_id}")
+def update_role(
+    role_id: int, body: RoleIn, me: User = Depends(require_admin), s: Session = Depends(get_session)
+) -> dict[str, Any]:
+    r = s.get(CustomRole, role_id)
+    if r is None:
+        raise HTTPException(404, "No such role")
+    _save_role(s, r, body)
+    activity.record(s, "users", f"{me.username} changed the {r.name} role")
+    s.commit()
+    users = len(s.exec(select(User.id).where(User.role_id == role_id)).all())
+    return _role_dto(r, users)
+
+
+@router.delete("/roles/{role_id}")
+def delete_role(
+    role_id: int, me: User = Depends(require_admin), s: Session = Depends(get_session)
+) -> dict[str, bool]:
+    """Its users become plain users (the foreign key sets their role_id to null)."""
+    r = s.get(CustomRole, role_id)
+    if r is None:
+        raise HTTPException(404, "No such role")
+    for u in s.exec(select(User).where(User.role_id == role_id)).all():
+        u.role_id = None
+        s.add(u)
+    activity.record(s, "users", f"{me.username} deleted the {r.name} role")
+    s.delete(r)
+    s.commit()
+    return {"ok": True}
 
 
 @router.delete("/users/{user_id}")

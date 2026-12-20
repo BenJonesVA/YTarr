@@ -242,3 +242,51 @@ def test_channel_card_stats_and_hide_skipped(library: TestClient) -> None:
     assert "fffffffffff" in [v["id"] for v in every]
     assert "fffffffffff" not in [v["id"] for v in kept]
     assert len(kept) == len(every) - 1
+
+
+def test_list_all_files_back_catalogue_without_queueing(
+    library: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from ytarr.services import channels as channel_svc
+
+    newest = (utcnow() + timedelta(hours=1)).strftime("%Y%m%d")
+
+    async def fake_run_op(op: str, **kw: object) -> object:
+        assert op == "list_tab" and kw["limit"] is None  # the whole channel
+        if kw["tab"] != "videos":
+            return {"entries": [], "missing_tab": False}
+        return {
+            "entries": [
+                {"id": "fffffffffff", "title": "Brand new", "upload_date": newest},
+                {"id": "ggggggggggg", "title": "From 2015", "upload_date": "20150101"},
+                {"id": "aaaaaaaaaaa", "title": "Building a workbench"},
+            ],
+            "missing_tab": False,
+        }
+
+    monkeypatch.setattr("ytarr.services.channels.run_op", fake_run_op)
+    run(channel_svc.list_catalog(CID))
+
+    with session_scope() as s:
+        old, new, have = (s.get(Video, i) for i in ("ggggggggggg", "fffffffffff", "aaaaaaaaaaa"))
+        assert (
+            old and old.status == VideoStatus.SKIPPED and old.skip_reason == "before subscription"
+        )
+        assert new and new.status == VideoStatus.QUEUED  # a real new upload still downloads
+        assert have and have.status == VideoStatus.DOWNLOADED
+        ch = s.get(Channel, CID)
+        assert ch and ch.listed_all_at is not None
+    assert not channel_svc.LISTING_ALL
+
+    missing = library.get(f"/api/channels/{CID}/videos", params={"missing": True})
+    assert set(ids(missing)) == {"eeeeeeeeeee", "fffffffffff", "ggggggggggg"}
+    assert library.get(f"/api/channels/{CID}").json()["listing_all"] is False
+
+
+def test_list_all_needs_first_sync(library: TestClient) -> None:
+    with session_scope() as s:
+        ch = s.get(Channel, CID)
+        assert ch
+        ch.initial_sync_done = False
+        s.add(ch)
+    assert library.post(f"/api/channels/{CID}/list-all").status_code == 409

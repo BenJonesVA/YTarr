@@ -28,7 +28,7 @@ import dayjs from "dayjs";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { api, post, type Recommendation, type Recommendations } from "../api";
-import { useIsAdmin } from "../auth";
+import { useCan } from "../auth";
 import { useRequestChannel } from "../components/RequestChannelModal";
 
 const SUBSCRIBED = "You subscribe on YouTube";
@@ -356,7 +356,7 @@ function UpNext({ items }: Readonly<{ items: Recommendations["up_next"] }>) {
 }
 
 export function ForYouPage() {
-  const admin = useIsAdmin();
+  const admin = useCan("auto_approve");
   const qc = useQueryClient();
   const recs = useQuery({
     queryKey: ["recommendations"],

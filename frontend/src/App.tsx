@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Suspense, lazy, useEffect, useMemo } from "react";
 import { Navigate, RouterProvider, createBrowserRouter } from "react-router";
 import { api } from "./api";
-import { MeProvider, type AuthState } from "./auth";
+import { MeProvider, can, type AuthState, type AuthUser } from "./auth";
 import { Layout } from "./components/Layout";
 import { ActivityPage } from "./pages/ActivityPage";
 import { ChannelPage } from "./pages/ChannelPage";
@@ -65,24 +65,49 @@ const adminRoutes = [
   { path: "*", element: <Navigate to="/" replace /> },
 ];
 
-// Regular users start on their recommendations; admin pages don't exist for them.
-const userRoutes = [
+// Regular users start on their recommendations; they get the admin pages their role allows.
+const userRoutes = (u: AuthUser) => [
   { index: true, element: <Navigate to="/for-you" replace /> },
   ...shared,
+  ...(can(u, "queue")
+    ? [
+        { path: "queue", element: <QueuePage /> },
+        { path: "activity", element: <ActivityPage /> },
+      ]
+    : []),
+  ...(can(u, "cleanup")
+    ? [
+        { path: "cleanup", element: <CleanupPage /> },
+        { path: "cleanup/rules/:id", element: <RuleEditorPage /> },
+      ]
+    : []),
+  ...(can(u, "stats")
+    ? [
+        {
+          path: "stats",
+          element: (
+            <Suspense fallback={loading}>
+              <StatsPage />
+            </Suspense>
+          ),
+        },
+      ]
+    : []),
   { path: "*", element: <Navigate to="/for-you" replace /> },
 ];
 
-const makeRouter = (admin: boolean) =>
+const makeRouter = (u: AuthUser) =>
   createBrowserRouter([
-    { path: "/", element: <Layout />, children: admin ? adminRoutes : userRoutes },
+    { path: "/", element: <Layout />, children: u.role === "admin" ? adminRoutes : userRoutes(u) },
   ]);
 
 export function App() {
   const qc = useQueryClient();
   const auth = useQuery({ queryKey: ["auth"], queryFn: () => api<AuthState>("/api/auth/state") });
   const user = auth.data?.user ?? null;
-  const admin = user?.role === "admin";
-  const router = useMemo(() => (user ? makeRouter(admin) : null), [user?.id, admin]);
+  // Rebuilt only when who they are or what they may do changes.
+  const access = user ? `${user.id}:${user.role}:${user.permissions.join(",")}` : "";
+  const router = useMemo(() => (user ? makeRouter(user) : null), [access]);
 
   useEffect(() => {
     const onUnauthorized = () => qc.invalidateQueries({ queryKey: ["auth"] });

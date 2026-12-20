@@ -160,11 +160,18 @@ def _initial_limit(ch: Channel) -> int | None:
     return 50
 
 
-async def sync_channel(channel_id: str, limit: int | None = 50, *, rescan: bool = False) -> int:
+LISTING_ALL: set[str] = set()  # channels whose whole back catalogue is being listed
+
+
+async def sync_channel(
+    channel_id: str, limit: int | None = 50, *, rescan: bool = False, catalog: bool = False
+) -> int:
     """List the channel's tabs and ingest them. Returns the number of newly queued videos.
 
     ``rescan`` lists as deep as the backfill setting needs, files every newly found video as
-    'before subscription', then re-applies the channel's settings to all of its videos."""
+    'before subscription', then re-applies the channel's settings to all of its videos.
+    ``catalog`` lists every video the channel has so they can be downloaded by hand: older
+    ones found are filed as 'before subscription' and nothing already known changes."""
     lock = _sync_locks.setdefault(channel_id, asyncio.Lock())
     async with lock:
         with session_scope() as s:
@@ -172,7 +179,9 @@ async def sync_channel(channel_id: str, limit: int | None = 50, *, rescan: bool 
             if ch is None:
                 return 0
             initial = not ch.initial_sync_done
-        if initial or rescan:
+        if catalog and not initial:
+            limit = None
+        elif initial or rescan:
             limit = _initial_limit(ch)
         entries: list[tuple[str, dict[str, Any]]] = []
         for tab in TABS:
@@ -191,7 +200,9 @@ async def sync_channel(channel_id: str, limit: int | None = 50, *, rescan: bool 
                 raise
             entries += [(tab, e) for e in res["entries"] if is_video_id(e.get("id", ""))]
         with session_scope() as s:
-            if rescan and not initial:
+            if catalog and not initial:
+                queued = _ingest_catalog(s, channel_id, entries)
+            elif rescan and not initial:
                 ingest(s, channel_id, entries, initial=False, defer_backfill=True)
                 s.flush()
                 queued = apply_changes(s, channel_id)
@@ -201,6 +212,8 @@ async def sync_channel(channel_id: str, limit: int | None = 50, *, rescan: bool 
             assert ch is not None
             ch.initial_sync_done = True
             ch.last_sync_at = utcnow()
+            if limit is None:
+                ch.listed_all_at = ch.last_sync_at
             ch.sync_error = None
             s.add(ch)
             if queued:
@@ -208,6 +221,44 @@ async def sync_channel(channel_id: str, limit: int | None = 50, *, rescan: bool 
                     s, "sync", f"{ch.name}: {queued} new video(s) queued", channel_id=ch.id
                 )
         return queued
+
+
+def _ingest_catalog(s: Session, channel_id: str, entries: list[tuple[str, dict[str, Any]]]) -> int:
+    """Ingest a full listing. Uploads newer than anything known are new videos and go through
+    the usual rules; the rest are back catalogue, filed as skipped so only a person queues them."""
+    newest = s.exec(
+        select(Video.published_at)
+        .where(Video.channel_id == channel_id, Video.published_at.is_not(None))  # type: ignore[union-attr]
+        .order_by(Video.published_at.desc())  # type: ignore[union-attr]
+        .limit(1)
+    ).first()
+    fresh = [
+        (tab, e)
+        for tab, e in entries
+        if newest is not None and (p := _entry_published(e)) is not None and p > newest
+    ]
+    fresh_ids = {e["id"] for _, e in fresh}
+    old = [(tab, e) for tab, e in entries if e["id"] not in fresh_ids]
+    ingest(s, channel_id, old, initial=False, defer_backfill=True)
+    return ingest(s, channel_id, fresh, initial=False)
+
+
+async def list_catalog(channel_id: str) -> None:
+    """Background task: list every video on the channel (see ``sync_channel``)."""
+    if channel_id in LISTING_ALL:
+        return
+    LISTING_ALL.add(channel_id)
+    try:
+        await sync_channel(channel_id, catalog=True)
+    except YtdlpError as e:
+        log.warning("catalogue listing failed", channel_id=channel_id, error=str(e))
+        with session_scope() as s:
+            ch = s.get(Channel, channel_id)
+            if ch:
+                ch.sync_error = e.classified.summary
+                s.add(ch)
+    finally:
+        LISTING_ALL.discard(channel_id)
 
 
 def _mark_terminated(channel_id: str, err: str) -> None:

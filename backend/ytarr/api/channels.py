@@ -11,10 +11,11 @@ from sqlalchemy import delete as sa_delete
 from sqlalchemy import func
 from sqlmodel import Session, col, select
 
-from ytarr.auth import require_admin, require_user
+from ytarr.auth import require_perm, require_user
 from ytarr.db.models import BackfillMode, Channel, Video, VideoKind, VideoStatus
 from ytarr.db.session import get_session, session_scope
 from ytarr.logs import get_logger
+from ytarr.permissions import Perm
 from ytarr.services import activity, imports, library, naming, poller
 from ytarr.services import channels as channel_svc
 from ytarr.services import settings as settings_svc
@@ -27,7 +28,7 @@ from ytarr.tasks import spawn
 
 log = get_logger(__name__)
 router = APIRouter(prefix="/api/channels", tags=["channels"], dependencies=[Depends(require_user)])
-admin = [Depends(require_admin)]  # regular users may only look
+admin = [Depends(require_perm(Perm.CHANNELS))]  # others may only look
 
 
 def check_backfill(mode: BackfillMode | None, value: str | None) -> None:
@@ -170,6 +171,7 @@ _EMPTY: dict[str, Any] = {
 def _dto(ch: Channel, stats: dict[str, Any] | None = None) -> dict[str, Any]:
     d = ch.model_dump(exclude={"avatar_url", "banner_url"})
     d.update(stats or {**_EMPTY, "counts": {}})
+    d["listing_all"] = ch.id in channel_svc.LISTING_ALL
     return d
 
 
@@ -320,6 +322,25 @@ def apply_changes(channel_id: str, s: Session = Depends(get_session)) -> dict[st
     return {"queued": queued, "unqueued": changes["skip"], "rescanning": False}
 
 
+@router.post("/{channel_id}/list-all", status_code=202, dependencies=admin)
+def list_all(channel_id: str, s: Session = Depends(get_session)) -> dict[str, bool]:
+    """Find every video the channel has ever posted (background). Nothing new is queued
+    except uploads newer than any already known; the rest can be downloaded by hand."""
+    ch = s.get(Channel, channel_id) or _404()
+    if not ch.initial_sync_done:
+        raise HTTPException(409, "Wait for the channel's first sync to finish")
+    if ch.terminated:
+        raise HTTPException(409, "This channel no longer exists on YouTube")
+    if channel_id not in channel_svc.LISTING_ALL:
+        spawn(_list_all(channel_id))
+    return {"listing_all": True}
+
+
+async def _list_all(channel_id: str) -> None:
+    await channel_svc.list_catalog(channel_id)
+    queue.wake()
+
+
 async def _rescan(channel_id: str) -> None:
     try:
         n = await channel_svc.sync_channel(channel_id, rescan=True)
@@ -393,6 +414,7 @@ def channel_videos(
     kind: VideoKind | None = None,
     q: str | None = Query(None, max_length=200),
     hide_skipped: bool = False,
+    missing: bool = Query(False, description="Only videos that aren't downloaded"),
     limit: int = Query(100, le=500),
     offset: int = 0,
     s: Session = Depends(get_session),
@@ -404,6 +426,10 @@ def channel_videos(
         query = query.where(Video.kind == kind)
     if hide_skipped:
         query = query.where(Video.status != VideoStatus.SKIPPED)
+    if missing:
+        query = query.where(
+            Video.status != VideoStatus.DOWNLOADED, Video.kind != VideoKind.UPCOMING
+        )
     if q and q.strip():
         term = q.strip()
         query = query.where(

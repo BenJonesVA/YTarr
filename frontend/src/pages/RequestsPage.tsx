@@ -23,7 +23,7 @@ import dayjs from "dayjs";
 import { useState } from "react";
 import { Link } from "react-router";
 import { api, del, post, type ChannelRequest, type RequestStatus } from "../api";
-import { useIsAdmin } from "../auth";
+import { useCan } from "../auth";
 import { RequestChannelModal } from "../components/RequestChannelModal";
 
 const STATUS: Record<RequestStatus, { label: string; color: string }> = {
@@ -151,7 +151,8 @@ function Row({ r, admin }: { r: ChannelRequest; admin: boolean }) {
 }
 
 export function RequestsPage() {
-  const admin = useIsAdmin();
+  const admin = useCan("requests");
+  const autoAdded = useCan("auto_approve");
   const [opened, { open, close }] = useDisclosure(false);
   const [show, setShow] = useState<string>("pending");
   const requests = useQuery({
@@ -170,7 +171,9 @@ export function RequestsPage() {
           <Text size="sm" c="dimmed">
             {admin
               ? "Channels people asked for. Approving one adds it to YTarr."
-              : "Channels you asked for. An admin adds them."}
+              : autoAdded
+                ? "Channels you asked for. They're added straight away."
+                : "Channels you asked for. An admin adds them."}
           </Text>
         </div>
         <Button leftSection={<IconInbox size={18} />} onClick={open}>

@@ -90,6 +90,9 @@ class Channel(SQLModel, table=True):
     last_rss_at: datetime | None = Field(default=None, sa_type=UTCDateTime)
     last_sync_at: datetime | None = Field(default=None, sa_type=UTCDateTime)
     last_meta_at: datetime | None = Field(default=None, sa_type=UTCDateTime)
+    listed_all_at: datetime | None = Field(
+        default=None, sa_type=UTCDateTime, description="Last full listing of every video"
+    )
     sync_error: str | None = None
 
 
@@ -183,12 +186,23 @@ class Role(StrEnum):
     USER = "user"
 
 
+class CustomRole(SQLModel, table=True):
+    """A named set of permissions an admin can give regular users (see ytarr.permissions)."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    name: str = Field(unique=True)
+    permissions: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    created_at: datetime = Field(default_factory=utcnow, sa_type=UTCDateTime)
+
+
 class User(SQLModel, table=True):
     """A person who can sign in: the local admin (password) or a Plex account."""
 
     id: int | None = Field(default=None, primary_key=True)
     username: str = Field(index=True)
     role: Role = Role.USER
+    # A regular user's custom role; admins can do everything and ignore it.
+    role_id: int | None = Field(default=None, foreign_key="customrole.id", ondelete="SET NULL")
     password_hash: str | None = None  # only the local admin account has one
     plex_id: int | None = Field(default=None, unique=True)
     plex_username: str | None = None

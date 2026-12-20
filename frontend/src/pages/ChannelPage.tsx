@@ -20,6 +20,7 @@ import {
   TextInput,
   Title,
   Tooltip,
+  useMatches,
 } from "@mantine/core";
 import { useDebouncedValue, useDisclosure } from "@mantine/hooks";
 import { notifications } from "@mantine/notifications";
@@ -29,6 +30,7 @@ import {
   IconDownload,
   IconEye,
   IconEyeOff,
+  IconHistory,
   IconPin,
   IconPinned,
   IconPinnedOff,
@@ -46,12 +48,13 @@ import { Suspense, lazy, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { api, del, patch, post, type Channel, type Video, type VideoAction } from "../api";
 import { ChannelAvatar } from "../components/ChannelAvatar";
-import { useIsAdmin } from "../auth";
+import { useCan } from "../auth";
 import { ChannelSettingsModal } from "../components/ChannelSettingsModal";
 import { ACTION_LABEL, canDo, ConfirmDelete, useVideoAction } from "../components/VideoActions";
 import { useLiveProgress } from "../components/Layout";
 import { ago, bytes, duration, statusColor } from "../format";
 import { VideoCard, VideoGrid } from "../components/VideoCard";
+import cardClasses from "../components/VideoCard.module.css";
 import { FilterChip } from "../components/FilterChip";
 import { Section, useFeed } from "./OverviewPage";
 
@@ -436,8 +439,175 @@ function DeleteChannel({ channel, onDone }: { channel: Channel; onDone: () => vo
   );
 }
 
+const SKIP_LABEL: Record<string, string> = {
+  "before subscription": "From before you subscribed",
+  short: "Shorts are turned off",
+  livestream: "Livestreams are turned off",
+  "title filter": "Left out by a title filter",
+};
+
+const MISSING_BADGE: Partial<Record<Video["status"], string>> = {
+  queued: "In queue",
+  downloading: "Downloading",
+  failed: "Failed",
+  deleted: "Deleted",
+  ignored: "Ignored",
+};
+
+/** Videos on the channel that aren't on the server, each with a button to fetch it. */
+function NotDownloaded({
+  channel: c,
+  manage,
+  acts,
+}: {
+  channel: Channel;
+  /** May list the whole channel. */
+  manage: boolean;
+  /** May download videos. */
+  acts: boolean;
+}) {
+  const qc = useQueryClient();
+  const [search, setSearch] = useState("");
+  const [q] = useDebouncedValue(search.trim(), 300);
+  const page = useMatches({ base: 4, sm: 8 });
+  const [more, setMore] = useState(0);
+  const shown = page + more;
+  const action = useVideoAction();
+  const missing = useQuery({
+    queryKey: ["videos", c.id, "missing", q, shown],
+    queryFn: () => {
+      const params = new URLSearchParams({ missing: "true", limit: String(shown) });
+      if (q) params.set("q", q);
+      return api<{ total: number; items: Video[] }>(`/api/channels/${c.id}/videos?${params}`);
+    },
+    placeholderData: (prev) => prev,
+    refetchInterval: c.listing_all ? 4000 : false,
+  });
+  const listAll = useMutation({
+    mutationFn: () => post(`/api/channels/${c.id}/list-all`),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["channels", c.id] });
+      notifications.show({
+        color: "blue",
+        message: "Looking up every video on the channel. Big channels can take a few minutes.",
+      });
+    },
+    onError: (e) => notifications.show({ color: "red", message: (e as Error).message }),
+  });
+
+  const total = missing.data?.total ?? 0;
+  const items = missing.data?.items ?? [];
+  if (missing.isPending || (!total && !q && c.listed_all_at && !manage)) return null;
+
+  const listed = c.listing_all
+    ? "Looking up older videos on YouTube…"
+    : c.listed_all_at
+      ? `Every video on the channel, checked ${ago(c.listed_all_at)}.`
+      : "Only the channel's newest uploads are listed so far.";
+  return (
+    <Section
+      title="Not downloaded yet"
+      sub={
+        <>
+          {total ? `${total.toLocaleString()} on YouTube but not on your server. ` : ""}
+          {listed}
+        </>
+      }
+      right={
+        manage && (
+          <Button
+            variant="default"
+            leftSection={<IconHistory size={16} />}
+            loading={listAll.isPending || c.listing_all}
+            disabled={c.terminated}
+            onClick={() => listAll.mutate()}
+            style={{ flex: "none" }}
+          >
+            {c.listed_all_at ? "Check for more" : "Find older videos"}
+          </Button>
+        )
+      }
+    >
+      {(total > page || q) && (
+        <TextInput
+          placeholder="Search videos you don't have"
+          leftSection={<IconSearch size={16} />}
+          value={search}
+          onChange={(e) => {
+            setSearch(e.currentTarget.value);
+            setMore(0);
+          }}
+          w={{ base: "100%", xs: 300 }}
+        />
+      )}
+      {items.length ? (
+        <VideoGrid>
+          {items.map((v) => {
+            const busy = v.status === "queued" || v.status === "downloading";
+            const pending = action.isPending && action.variables?.ids.includes(v.id);
+            const badge = MISSING_BADGE[v.status];
+            return (
+              <VideoCard
+                key={v.id}
+                video={v}
+                href={`https://www.youtube.com/watch?v=${v.id}`}
+                dim
+                badge={badge ? <span className={cardClasses.topLeft}>{badge}</span> : undefined}
+                meta={[
+                  ago(v.published_at),
+                  v.status === "skipped" && v.skip_reason ? SKIP_LABEL[v.skip_reason] : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+                footer={
+                  acts && (
+                    <Button
+                      variant={busy ? "default" : "light"}
+                      color="coral"
+                      size="xs"
+                      leftSection={<IconDownload size={14} />}
+                      disabled={busy || v.status === "downloading"}
+                      loading={pending}
+                      onClick={() => action.mutate({ ids: [v.id], action: "download" })}
+                    >
+                      {busy
+                        ? v.status === "queued"
+                          ? "In the queue"
+                          : "Downloading…"
+                        : "Download"}
+                    </Button>
+                  )
+                }
+              />
+            );
+          })}
+        </VideoGrid>
+      ) : (
+        <Text c="dimmed" size="sm">
+          {q
+            ? "No titles match."
+            : c.listing_all
+              ? "Nothing yet. This fills in as YTarr finds videos."
+              : "You have everything YTarr has found. Use Find older videos to look further back."}
+        </Text>
+      )}
+      {total > items.length && (
+        <Button
+          variant="subtle"
+          color="gray"
+          mx="auto"
+          onClick={() => setMore((n) => n + page * 2)}
+        >
+          Show more ({(total - items.length).toLocaleString()} left)
+        </Button>
+      )}
+    </Section>
+  );
+}
+
 export function ChannelPage() {
-  const admin = useIsAdmin();
+  const manage = useCan("channels"); // the channel's own buttons and settings
+  const admin = useCan("videos"); // per-video actions and bulk selection
   const { id = "" } = useParams();
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -451,6 +621,7 @@ export function ChannelPage() {
   const channel = useQuery({
     queryKey: ["channels", id],
     queryFn: () => api<Channel>(`/api/channels/${id}`),
+    refetchInterval: (query) => (query.state.data?.listing_all ? 4000 : false),
   });
   const videos = useQuery({
     queryKey: ["videos", id, status, q, page],
@@ -533,7 +704,7 @@ export function ChannelPage() {
             )}
           </div>
         </Group>
-        {admin && (
+        {manage && (
           <Group>
             <Button
               variant="default"
@@ -588,6 +759,7 @@ export function ChannelPage() {
           </VideoGrid>
         </Section>
       )}
+      {c.initial_sync_done && <NotDownloaded channel={c} manage={manage} acts={admin} />}
       <Suspense fallback={null}>
         <ChannelStats id={c.id} />
       </Suspense>
@@ -700,7 +872,9 @@ export function ChannelPage() {
         />
       )}
       {admin && <BulkBar selected={selectedList} onClear={() => setSelected({})} />}
-      {admin && <ChannelSettingsModal channel={c} opened={settingsOpen} onClose={settings.close} />}
+      {manage && (
+        <ChannelSettingsModal channel={c} opened={settingsOpen} onClose={settings.close} />
+      )}
     </Stack>
   );
 }

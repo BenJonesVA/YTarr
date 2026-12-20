@@ -69,17 +69,19 @@ export function Section({
   title,
   sub,
   link,
+  right,
   children,
 }: {
   title: string;
   sub?: ReactNode;
   link?: { to: string; label: string };
+  right?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <Stack component="section" gap={16} aria-label={title}>
-      <Group justify="space-between" align="flex-end" wrap="nowrap" gap="md">
-        <div>
+      <Group justify="space-between" align="flex-end" wrap={right ? "wrap" : "nowrap"} gap="md">
+        <div style={right ? { flex: "1 1 260px", minWidth: 0 } : undefined}>
           <Title order={2} fz={20} fw={700}>
             {title}
           </Title>
@@ -100,6 +102,7 @@ export function Section({
             {link.label}
           </Anchor>
         )}
+        {right}
       </Group>
       {children}
     </Stack>
