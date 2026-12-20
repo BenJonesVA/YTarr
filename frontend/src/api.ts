@@ -1,0 +1,182 @@
+// Typed client for the YTarr API.
+
+export type VideoStatus =
+  | "discovered"
+  | "skipped"
+  | "queued"
+  | "downloading"
+  | "downloaded"
+  | "failed"
+  | "deleted"
+  | "ignored";
+
+export type BackfillMode = "none" | "last_n" | "since" | "all";
+
+export interface Channel {
+  id: string;
+  name: string;
+  handle: string | null;
+  description: string;
+  folder_name: string;
+  has_avatar: boolean;
+  has_banner: boolean;
+  max_height: number | null;
+  container: string | null;
+  include_shorts: boolean | null;
+  include_lives: boolean | null;
+  title_include: string | null;
+  title_exclude: string | null;
+  backfill_mode: BackfillMode;
+  backfill_value: string | null;
+  paused: boolean;
+  terminated: boolean;
+  initial_sync_done: boolean;
+  added_at: string;
+  last_rss_at: string | null;
+  last_sync_at: string | null;
+  sync_error: string | null;
+  counts: Partial<Record<VideoStatus, number>>;
+  size_bytes: number;
+  last_upload: string | null;
+}
+
+export interface Video {
+  id: string;
+  channel_id: string;
+  channel_name?: string;
+  title: string;
+  published_at: string | null;
+  published_exact: boolean;
+  duration: number | null;
+  kind: "video" | "short" | "live" | "upcoming";
+  status: VideoStatus;
+  skip_reason: string | null;
+  season: number | null;
+  episode: number | null;
+  file_path: string | null;
+  size_bytes: number;
+  height: number | null;
+  downloaded_at: string | null;
+  attempts: number;
+  next_attempt_at: string | null;
+  error: string | null;
+}
+
+export interface Progress {
+  id: string;
+  title?: string;
+  channel?: string;
+  status: string;
+  downloaded?: number | null;
+  total?: number | null;
+  speed?: number | null;
+  eta?: number | null;
+}
+
+export interface QueueState {
+  paused_reason: string | null;
+  throttled_until: string | null;
+  active: Progress[];
+  queued_total: number;
+  queued: Video[];
+  failed: Video[];
+  recent: Video[];
+}
+
+export interface ActivityEvent {
+  id: number;
+  ts: string;
+  level: "info" | "warning" | "error";
+  kind: string;
+  message: string;
+  channel_id: string | null;
+  video_id: string | null;
+}
+
+export interface Settings {
+  library_subdir: string;
+  max_height: number;
+  container: "mp4" | "mkv";
+  include_shorts: boolean;
+  include_lives: boolean;
+  title_include: string | null;
+  title_exclude: string | null;
+  write_subtitles: boolean;
+  subtitle_langs: string;
+  rss_interval_minutes: number;
+  full_sync_hours: number;
+  concurrency: number;
+  download_gap_seconds: number;
+  sleep_requests_seconds: number;
+  rate_limit: string | null;
+  ytdlp_auto_update: boolean;
+  cookies_present: boolean;
+}
+
+export interface SystemInfo {
+  version: string;
+  ytdlp: {
+    installed?: string;
+    latest?: string;
+    last_check?: string;
+    updated_at?: string;
+    last_error?: string | null;
+    updating: boolean;
+    source: "bundled" | "updated";
+  };
+  media_dir: string;
+  library_dir: string;
+  media_available: boolean;
+  disk: { total: number; free: number; used: number } | null;
+  throttled_until: string | null;
+  queue_paused_reason: string | null;
+}
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+function errorMessage(detail: unknown, fallback: string): string {
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    return detail
+      .map((d: { loc?: unknown[]; msg?: string }) => {
+        const field = d.loc?.filter((p) => p !== "body").join(".");
+        return field ? `${field}: ${d.msg}` : (d.msg ?? "");
+      })
+      .join("; ");
+  }
+  return fallback;
+}
+
+export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (init.body && !(init.body instanceof FormData)) headers.set("Content-Type", "application/json");
+  const res = await fetch(path, { ...init, headers, credentials: "same-origin" });
+  if (!res.ok) {
+    let detail: unknown = res.statusText;
+    try {
+      detail = (await res.json()).detail;
+    } catch {
+      /* not JSON */
+    }
+    if (res.status === 401 && !path.startsWith("/api/auth")) {
+      window.dispatchEvent(new Event("ytarr:unauthorized"));
+    }
+    throw new ApiError(res.status, errorMessage(detail, `${res.status} ${res.statusText}`));
+  }
+  return (res.status === 204 ? undefined : await res.json()) as T;
+}
+
+export const post = <T>(path: string, body?: unknown) =>
+  api<T>(path, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
+export const put = <T>(path: string, body: unknown) =>
+  api<T>(path, { method: "PUT", body: JSON.stringify(body) });
+export const patch = <T>(path: string, body: unknown) =>
+  api<T>(path, { method: "PATCH", body: JSON.stringify(body) });
+export const del = <T>(path: string) => api<T>(path, { method: "DELETE" });

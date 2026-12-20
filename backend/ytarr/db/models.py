@@ -1,0 +1,154 @@
+"""Database tables.
+
+A Video row is never deleted: it doubles as the download archive, so a video that was deleted or
+ignored is never downloaded again.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from enum import StrEnum
+
+from sqlalchemy import Column, Index, UniqueConstraint
+from sqlalchemy.types import JSON, DateTime, TypeDecorator
+from sqlmodel import Field, SQLModel
+
+
+def utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+class UTCDateTime(TypeDecorator):
+    """Stores naive UTC in SQLite and always hands back aware UTC datetimes."""
+
+    impl = DateTime
+    cache_ok = True
+
+    def process_bind_param(self, value, dialect):  # type: ignore[no-untyped-def]
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=UTC)
+        return value.astimezone(UTC).replace(tzinfo=None)
+
+    def process_result_value(self, value, dialect):  # type: ignore[no-untyped-def]
+        return None if value is None else value.replace(tzinfo=UTC)
+
+
+class VideoStatus(StrEnum):
+    DISCOVERED = "discovered"  # seen, not yet decided (transient)
+    SKIPPED = "skipped"  # filtered out or before the backfill window; can be downloaded manually
+    QUEUED = "queued"
+    DOWNLOADING = "downloading"
+    DOWNLOADED = "downloaded"
+    FAILED = "failed"  # gave up after retries, or a permanent error
+    DELETED = "deleted"  # file removed (by user or cleanup); never auto re-downloaded
+    IGNORED = "ignored"  # user said never download
+
+
+class VideoKind(StrEnum):
+    VIDEO = "video"
+    SHORT = "short"
+    LIVE = "live"  # livestream VOD / premiere archive
+    UPCOMING = "upcoming"  # scheduled live or premiere; not downloadable yet
+
+
+class BackfillMode(StrEnum):
+    NONE = "none"
+    LAST_N = "last_n"
+    SINCE = "since"
+    ALL = "all"
+
+
+class Channel(SQLModel, table=True):
+    id: str = Field(primary_key=True, description="UC… channel id")
+    handle: str | None = None
+    name: str
+    description: str = ""
+    folder_name: str = Field(description="Fixed at add time so renames never move files")
+    avatar_url: str | None = None
+    banner_url: str | None = None
+    has_avatar: bool = False
+    has_banner: bool = False
+
+    # Per-channel overrides; None means "use the global default".
+    max_height: int | None = None
+    container: str | None = None
+    include_shorts: bool | None = None
+    include_lives: bool | None = None
+    title_include: str | None = None
+    title_exclude: str | None = None
+
+    backfill_mode: BackfillMode = BackfillMode.NONE
+    backfill_value: str | None = None  # N for last_n, ISO date for since
+
+    paused: bool = False
+    terminated: bool = False
+    initial_sync_done: bool = False
+    added_at: datetime = Field(default_factory=utcnow, sa_type=UTCDateTime)
+    last_rss_at: datetime | None = Field(default=None, sa_type=UTCDateTime)
+    last_sync_at: datetime | None = Field(default=None, sa_type=UTCDateTime)
+    last_meta_at: datetime | None = Field(default=None, sa_type=UTCDateTime)
+    sync_error: str | None = None
+
+
+class Video(SQLModel, table=True):
+    __table_args__ = (
+        Index("ix_video_status_next", "status", "next_attempt_at"),
+        UniqueConstraint("channel_id", "season", "episode", name="uq_video_episode"),
+    )
+
+    id: str = Field(primary_key=True, description="11-char YouTube id")
+    channel_id: str = Field(foreign_key="channel.id", index=True)
+    title: str = ""
+    description: str = ""
+    published_at: datetime | None = Field(default=None, sa_type=UTCDateTime, index=True)
+    published_exact: bool = False  # False when only an approximate date is known
+    duration: int | None = None
+    kind: VideoKind = VideoKind.VIDEO
+    status: VideoStatus = Field(default=VideoStatus.DISCOVERED, index=True)
+    skip_reason: str | None = None
+
+    season: int | None = None
+    episode: int | None = None
+    file_path: str | None = None  # relative to the media root
+    files: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    size_bytes: int = 0
+    height: int | None = None
+
+    discovered_at: datetime = Field(default_factory=utcnow, sa_type=UTCDateTime)
+    downloaded_at: datetime | None = Field(default=None, sa_type=UTCDateTime)
+    attempts: int = 0
+    next_attempt_at: datetime | None = Field(default=None, sa_type=UTCDateTime)
+    priority: int = 0  # higher first; manual "download now" bumps it
+    error: str | None = None
+    ytdlp_version: str | None = None
+
+    # Cleanup (phase 3)
+    pinned: bool = False
+    leaving_at: datetime | None = Field(default=None, sa_type=UTCDateTime)
+    removed_reason: str | None = None
+
+
+class Setting(SQLModel, table=True):
+    key: str = Field(primary_key=True)
+    value: str  # JSON-encoded
+
+
+class AdminUser(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    username: str
+    password_hash: str
+    created_at: datetime = Field(default_factory=utcnow, sa_type=UTCDateTime)
+
+
+class ActivityEvent(SQLModel, table=True):
+    """Human-readable activity log shown in the UI (downloads, failures, updates...)."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    ts: datetime = Field(default_factory=utcnow, sa_type=UTCDateTime, index=True)
+    level: str = "info"
+    kind: str
+    message: str
+    channel_id: str | None = None
+    video_id: str | None = None

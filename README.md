@@ -1,1 +1,127 @@
 # YTarr
+
+A self-hosted, Sonarr-style manager for YouTube. Subscribe to channels in a web UI; YTarr notices
+new uploads, downloads them with [yt-dlp](https://github.com/yt-dlp/yt-dlp), and files them so
+Plex shows each channel as a TV show: the channel avatar is the poster, one season per year, and
+each video is an episode.
+
+> **Status:** Phase 1 (downloader core). Cleanup rules and Plex integration are coming; see
+> [SPEC.md](SPEC.md) and [docs/DESIGN.md](docs/DESIGN.md).
+
+## Features (so far)
+
+- Add a channel by `@handle`, channel URL, legacy `/c/` or `/user/` URL, or any video URL
+- Choose which existing videos to fetch: none, the latest N, everything since a date, or all
+- New uploads detected via RSS (hourly by default), plus a daily full sync that catches anything
+  RSS misses and separates Shorts and livestreams from regular videos
+- Download queue with retries and backoff. When YouTube shows a bot check, YTarr pauses all
+  traffic instead of hammering it.
+- yt-dlp updates itself daily (or on demand) without restarting the container
+- Optional cookies file for age-restricted or members-only videos
+- Live progress in the web UI; single admin login
+
+## Install (Docker)
+
+```yaml
+# docker-compose.yml
+services:
+  ytarr:
+    image: ghcr.io/benjonesva/ytarr:latest
+    container_name: ytarr
+    restart: unless-stopped
+    ports:
+      - "8484:8484"
+    user: "1000:1000"   # host uid:gid that should own config and downloaded files
+    environment:
+      TZ: "America/New_York"
+    volumes:
+      - ./config:/config        # database, cookies, yt-dlp updates
+      - /path/to/media:/media   # videos land in /media/YouTube
+```
+
+```sh
+docker compose up -d
+```
+
+Open `http://<server>:8484`. The first visit asks you to create the admin account.
+
+Until images are published, build locally: `docker compose up -d --build` from this repo.
+
+### Volumes
+
+| Path | Contents |
+|---|---|
+| `/config` | `ytarr.db` (SQLite), `cookies.txt`, `ytdlp/` (self-updated yt-dlp), `secret.key` |
+| `/media` | `YouTube/<Channel> [youtube-<id>]/…` (the folder name is configurable in Settings) |
+
+The container never runs as root. Both folders must be writable by the `user:` you set (run
+`id` on the host to find your uid and gid).
+
+## File layout
+
+```
+/media/YouTube/
+  Blender [youtube-UCSMOQeBJ2RAnuFungnQOxLg]/
+    show.jpg                 channel avatar (Plex poster)
+    background.jpg           channel banner (Plex background)
+    Season 2026/
+      Blender - s2026e111001 - What's New in Blender 5.3! [pvUy69I_Xuk].mp4
+      Blender - s2026e111001 - What's New in Blender 5.3! [pvUy69I_Xuk].jpg
+      Blender - s2026e111001 - What's New in Blender 5.3! [pvUy69I_Xuk].info.json
+```
+
+- **Season** = upload year.
+- **Episode** = `MMDD` + a two-digit number for that day (`e111001` = Nov 10, first upload). Plex's
+  plain date-based naming merges two uploads from the same day into one episode; this scheme
+  can't, and it still sorts by upload date. Numbers are assigned once and never change.
+- The `[youtube-<channel id>]` and `[<video id>]` tags let YTarr (and, later, its Plex metadata
+  provider) match files reliably. Don't rename them.
+
+## Run natively (development, macOS or Linux)
+
+Needs Python 3.12+, [uv](https://docs.astral.sh/uv/), Node 22+, ffmpeg, and ideally
+[Deno](https://deno.com) (yt-dlp uses it to solve YouTube's player challenges).
+
+```sh
+# API on :8484
+cd backend
+YTARR_CONFIG_DIR=../.dev/config YTARR_MEDIA_DIR=../.dev/media YTARR_LOG_JSON=0 uv run ytarr
+
+# UI on :5173, proxying /api to :8484
+cd frontend
+npm install
+npm run dev
+```
+
+Tests:
+
+```sh
+cd backend
+uv run pytest                 # unit tests
+uv run pytest -m integration  # downloads a 17-second CC-BY clip from YouTube
+```
+
+## Configuration
+
+Everything except the paths below is set in the web UI (**Settings**).
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `YTARR_CONFIG_DIR` | `/config` | Database, cookies, yt-dlp |
+| `YTARR_MEDIA_DIR` | `/media` | Media root |
+| `YTARR_PORT` | `8484` | HTTP port |
+| `YTARR_LOG_LEVEL` | `INFO` | Log level |
+| `YTARR_LOG_JSON` | `true` | JSON logs (set `false` for readable console logs) |
+
+Logs never contain the admin password, cookies, or tokens.
+
+## Plex
+
+Coming in a later phase: library refresh after downloads, and a custom metadata provider so Plex
+shows titles, descriptions, and thumbnails straight from YTarr. Step-by-step Plex setup will be
+documented here once that phase has been tested against a real server.
+
+## Credits
+
+Design notes borrow lessons from [Youtarr](https://github.com/DialmasterOrg/Youtarr) (ISC); see
+[docs/research/youtarr-lessons.md](docs/research/youtarr-lessons.md).

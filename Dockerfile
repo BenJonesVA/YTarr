@@ -1,0 +1,53 @@
+# syntax=docker/dockerfile:1
+
+# ---- Frontend build ----
+FROM node:24-slim AS frontend
+WORKDIR /src
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --ignore-scripts --no-audit --no-fund
+COPY frontend/ ./
+RUN npm run build
+
+# ---- Runtime ----
+FROM python:3.13-slim-bookworm
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+# yt-dlp needs a JavaScript runtime to solve YouTube's player challenges.
+COPY --from=denoland/deno:bin /deno /usr/local/bin/deno
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ffmpeg tini curl ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+
+ENV UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_PROJECT_ENVIRONMENT=/app/.venv \
+    PYTHONUNBUFFERED=1
+WORKDIR /app
+COPY backend/pyproject.toml backend/uv.lock ./
+RUN uv sync --frozen --no-build --no-dev --no-install-project
+COPY backend/ ./
+RUN uv sync --frozen --no-build --no-dev --no-editable
+COPY --from=frontend /src/dist /app/static
+
+ENV PATH=/app/.venv/bin:$PATH \
+    YTARR_CONFIG_DIR=/config \
+    YTARR_MEDIA_DIR=/media \
+    YTARR_STATIC_DIR=/app/static \
+    XDG_CACHE_HOME=/config/cache \
+    DENO_DIR=/config/cache/deno \
+    HOME=/config/home
+
+LABEL org.opencontainers.image.source="https://github.com/BenJonesVA/YTarr" \
+      org.opencontainers.image.title="YTarr" \
+      org.opencontainers.image.description="Self-hosted YouTube channel subscriptions for Plex"
+
+# Runs unprivileged. Pick the uid:gid that should own your files with compose's `user:`
+# (or `docker run --user`); the image never needs root at runtime.
+RUN mkdir -p /config /media && chown 1000:1000 /config /media
+USER 1000:1000
+VOLUME ["/config", "/media"]
+EXPOSE 8484
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+  CMD curl -fsS http://localhost:8484/api/health || exit 1
+ENTRYPOINT ["tini", "--"]
+CMD ["ytarr"]

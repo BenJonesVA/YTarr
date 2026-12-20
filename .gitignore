@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+backend/dev-migrations.db
+
+# Node
+node_modules/
+frontend/dist/
+
+# Built SPA copied into the backend for local runs
+backend/static/
+
+# Local data (never commit)
+.qa/
+config/
+media/
+*.db
+*.db-wal
+*.db-shm
+cookies.txt
+.env

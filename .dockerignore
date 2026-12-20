@@ -1,0 +1,15 @@
+.git
+.qa
+**/node_modules
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+frontend/dist
+backend/static
+backend/dev-migrations.db
+config
+media
+docs
+*.md
+!backend/README.md
