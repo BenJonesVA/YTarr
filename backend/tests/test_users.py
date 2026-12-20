@@ -208,6 +208,8 @@ USER_ROUTES = {
     ("PUT", "/api/me/youtube"),
     ("POST", "/api/me/youtube/cookies"),
     ("DELETE", "/api/me/youtube/cookies"),
+    ("POST", "/api/me/extension"),
+    ("DELETE", "/api/me/extension"),
 }
 
 
@@ -224,7 +226,9 @@ def test_regular_users_cannot_manage(people: tuple[TestClient, TestClient]) -> N
                 continue
             url = re.sub(r"\{[^}]+\}", "1", path)
             r = friend.request(method, url)
-            assert r.status_code == 403, f"{method} {path} answered {r.status_code}"
+            # The extension's routes take only its bearer token, never a session.
+            want = 401 if path.startswith("/api/extension") else 403
+            assert r.status_code == want, f"{method} {path} answered {r.status_code}"
             checked += 1
     assert checked > 30
 
@@ -347,6 +351,80 @@ def test_youtube_profile_and_cookies(
     assert friend.post("/api/me/youtube/cookies", files=bad).status_code == 422
     r = friend.delete("/api/me/youtube/cookies")
     assert r.json()["yt_cookies"] is False
+
+
+def test_browser_extension(
+    people: tuple[TestClient, TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, friend = people
+    checks: list[str] = []
+
+    async def fake_run_op(op: str, **kw: Any) -> Any:
+        checks.append(kw["user_cookies"])
+        return {"entries": [{"kind": "video", "id": "aaaaaaaaaaa"}]}
+
+    monkeypatch.setattr("ytarr.api.users.run_op", fake_run_op)
+    ext = browser(friend)  # no session: the extension has only its token
+    assert ext.get("/api/extension/status").status_code == 401
+
+    r = friend.post("/api/me/extension")
+    token = r.json()["token"]
+    assert token.startswith("ytx_") and r.json()["profile"]["extension"]["paired"]
+    with session_scope() as s:
+        u = s.exec(select(User).where(User.plex_id == 200)).one()
+        assert u.ext_token_hash and token not in u.ext_token_hash  # stored hashed
+    auth = {"Authorization": f"Bearer {token}"}
+    assert ext.get("/api/extension/status", headers=auth).json()["user"] == "friend"
+
+    def jar(sid: str) -> dict[str, Any]:
+        return {
+            "browser": "Firefox",
+            "cookies": [
+                {
+                    "domain": ".youtube.com",
+                    "name": "SID",
+                    "value": sid,
+                    "secure": True,
+                    "expirationDate": 1999999999.5,
+                },
+                {"domain": ".youtube.com", "name": "HSID", "value": "h", "httpOnly": True},
+                {"domain": "www.youtube.com", "name": "PREF", "value": "x", "hostOnly": True},
+                {"domain": ".bank.example", "name": "session", "value": "bank-secret"},
+            ],
+        }
+
+    not_signed_in = {"cookies": [{"domain": ".youtube.com", "name": "PREF", "value": "x"}]}
+    r = ext.post("/api/extension/cookies", headers=auth, json=not_signed_in)
+    assert r.status_code == 422 and "signed in" in r.json()["detail"]
+    r = ext.post("/api/extension/cookies", headers=auth, json=jar("sid-1"))
+    assert r.status_code == 200, r.text
+    assert r.json()["cookies"] and r.json()["synced_at"]
+    sent = checks[-1]
+    assert ".youtube.com\tTRUE\t/\tTRUE\t1999999999\tSID\tsid-1" in sent
+    assert "#HttpOnly_.youtube.com\tTRUE\t/\tFALSE\t0\tHSID\th" in sent
+    assert "www.youtube.com\tFALSE\t/\tFALSE\t0\tPREF\tx" in sent
+    assert "bank" not in sent
+
+    # Same cookies again: not re-checked with YouTube. New ones: checked and stored.
+    ext.post("/api/extension/cookies", headers=auth, json=jar("sid-1"))
+    assert len(checks) == 1
+    ext.post("/api/extension/cookies", headers=auth, json=jar("sid-2"))
+    assert len(checks) == 2
+    p = friend.get("/api/me/profile").json()
+    assert p["yt_cookies"] and p["extension"]["browser"] == "Firefox"
+    with session_scope() as s:
+        u = s.exec(select(User).where(User.plex_id == 200)).one()
+        assert "sid-2" in (crypto.decrypt(u.yt_cookies_enc or "") or "")
+
+    # A new code replaces the old; disconnecting stops it.
+    new = friend.post("/api/me/extension").json()["token"]
+    assert ext.get("/api/extension/status", headers=auth).status_code == 401
+    bearer = {"Authorization": f"Bearer {new}"}
+    assert ext.delete("/api/extension", headers=bearer).json() == {"ok": True}
+    assert ext.get("/api/extension/status", headers=bearer).status_code == 401
+    assert not friend.get("/api/me/profile").json()["extension"]["paired"]
+    friend.post("/api/me/extension")
+    assert not friend.delete("/api/me/extension").json()["extension"]["paired"]
 
 
 # ---- recommendations ----

@@ -187,6 +187,15 @@ folder (`folder_name` column), so nothing moves and Plex doesn't see a new show.
   Fernet (key derived from `secret.key`), passed to yt-dlp as a throwaway temp file for feed
   calls only. Validated on upload with a one-item `:ytrec` fetch (an empty Home feed means
   YouTube didn't treat them as signed in).
+- **Browser extension** (`extension/`, MV3 for Chrome and Firefox, zipped into the image at
+  `/ytarr-extension.zip`): pairs with a bearer token made on the Profile page (shown once as a
+  `ytarr:` code holding the server address and token; stored as a sha256 hash; a new code
+  replaces the old). It reads only `youtube.com` cookies and posts them to
+  `/api/extension/cookies` every 6 hours and a minute after the sign-in cookies change. The
+  server converts them to `cookies.txt` and re-validates only when they changed. The YTarr
+  address is an optional host permission granted at pairing, so the extension can reach the
+  server without CORS. Bad tokens are rate-limited in their own bucket, so a stale extension
+  can't lock its owner out of the password login.
 - **What doesn't work:** YouTube removed the channels tab, and yt-dlp doesn't list a channel's
   featured channels, so "related channels" come from mentions and playlists instead. A handle
   alone can't reach someone's subscriptions or likes (private by default); that needs cookies.

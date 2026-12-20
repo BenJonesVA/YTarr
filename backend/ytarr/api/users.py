@@ -102,7 +102,7 @@ def delete_user(
 # ---- everyone: their own profile ----
 
 
-def _profile(u: User) -> dict[str, Any]:
+def profile_dto(u: User) -> dict[str, Any]:
     return user_dto(u) | {
         "auto_approve": u.auto_approve,
         "yt_handle": u.yt_handle,
@@ -112,12 +112,18 @@ def _profile(u: User) -> dict[str, Any]:
         "yt_feed_error": u.yt_feed_error,
         "recs_refreshed_at": u.recs_refreshed_at,
         "plex_history": bool((u.plex_watch or {}).get("watched")),
+        "extension": {
+            "paired": u.ext_token_hash is not None,
+            "browser": u.ext_browser,
+            "paired_at": u.ext_paired_at,
+            "synced_at": u.ext_synced_at,
+        },
     }
 
 
 @router.get("/me/profile")
 def get_profile(me: User = Depends(require_user)) -> dict[str, Any]:
-    return _profile(me)
+    return profile_dto(me)
 
 
 class HandleBody(BaseModel):
@@ -146,7 +152,7 @@ async def set_handle(
         me.yt_channel_id = meta["id"]
     s.add(me)
     s.commit()
-    return _profile(me)
+    return profile_dto(me)
 
 
 def clean_cookies(text: str) -> str:
@@ -166,6 +172,24 @@ def clean_cookies(text: str) -> str:
     return "\n".join(keep) + "\n"
 
 
+async def store_cookies(
+    me: User, s: Session, cookies: str, retry: str = "Export them again."
+) -> None:
+    """Check cleaned cookies with YouTube (a signed-in Home feed), then keep them encrypted."""
+    try:
+        res = await run_op("feed", url=":ytrec", limit=3, timeout=120, user_cookies=cookies)
+    except Throttled as e:
+        raise HTTPException(503, str(e)) from e
+    except YtdlpError as e:
+        raise HTTPException(422, f"YouTube refused these cookies: {e.classified.summary}") from e
+    if not res.get("entries"):
+        raise HTTPException(422, f"YouTube didn't recognise these cookies as signed in. {retry}")
+    me.yt_cookies_enc = crypto.encrypt(cookies)
+    me.yt_feed_error = None
+    s.add(me)
+    s.commit()
+
+
 @router.post("/me/youtube/cookies")
 async def upload_cookies(
     file: UploadFile, me: User = Depends(require_user), s: Session = Depends(get_session)
@@ -177,21 +201,8 @@ async def upload_cookies(
         cookies = clean_cookies(data.decode("utf-8"))
     except UnicodeDecodeError as e:
         raise HTTPException(422, "That isn't a text file") from e
-    try:
-        res = await run_op("feed", url=":ytrec", limit=3, timeout=120, user_cookies=cookies)
-    except Throttled as e:
-        raise HTTPException(503, str(e)) from e
-    except YtdlpError as e:
-        raise HTTPException(422, f"YouTube refused these cookies: {e.classified.summary}") from e
-    if not res.get("entries"):
-        raise HTTPException(
-            422, "YouTube didn't recognise these cookies as signed in. Export them again."
-        )
-    me.yt_cookies_enc = crypto.encrypt(cookies)
-    me.yt_feed_error = None
-    s.add(me)
-    s.commit()
-    return _profile(me)
+    await store_cookies(me, s, cookies)
+    return profile_dto(me)
 
 
 @router.delete("/me/youtube/cookies")
@@ -205,4 +216,4 @@ def delete_cookies(me: User = Depends(require_user), s: Session = Depends(get_se
             s.delete(r)
     s.add(me)
     s.commit()
-    return _profile(me)
+    return profile_dto(me)

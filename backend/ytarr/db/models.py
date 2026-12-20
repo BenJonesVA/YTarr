@@ -200,6 +200,11 @@ class User(SQLModel, table=True):
     yt_feed_ok_at: datetime | None = Field(default=None, sa_type=UTCDateTime)
     yt_feed_error: str | None = None
     recs_refreshed_at: datetime | None = Field(default=None, sa_type=UTCDateTime)
+    # The YTarr browser extension: sha256 of its token, and when it last sent cookies.
+    ext_token_hash: str | None = Field(default=None, unique=True)
+    ext_browser: str | None = None
+    ext_paired_at: datetime | None = Field(default=None, sa_type=UTCDateTime)
+    ext_synced_at: datetime | None = Field(default=None, sa_type=UTCDateTime)
     created_at: datetime = Field(default_factory=utcnow, sa_type=UTCDateTime)
     last_login_at: datetime | None = Field(default=None, sa_type=UTCDateTime)
 

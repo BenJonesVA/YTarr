@@ -190,8 +190,8 @@ an **Up next** list of new downloads from the channels they watch most in Plex. 
 
 1. **Your YouTube account** (optional, on your **Profile**): YouTube only shows your Home feed,
    subscriptions and watch history when you're signed in, so YTarr needs your browser's YouTube
-   cookies (export a `cookies.txt`, e.g. with "Get cookies.txt LOCALLY"). Your Home feed is
-   YouTube's own algorithm, so this source carries the most weight.
+   cookies. Your Home feed is YouTube's own algorithm, so this source carries the most weight.
+   See [Connecting your YouTube account](#connecting-your-youtube-account).
 2. **Your public YouTube profile** (`@handle`): channels in your public playlists.
 3. **What you watch in Plex** (Plex sign-in only): the channels you play most, then channels
    they mention in video descriptions (collaborations, shout-outs) and creators in their public
@@ -204,6 +204,30 @@ keeps only the YouTube and Google lines, stores them encrypted with the instance
 uses them only to read your feeds (never to download), never returns them through the API, and
 deletes them when you press **Remove**. A separate browser profile or a secondary Google account
 is a good idea. Cookies expire; YTarr says so on your profile when they stop working.
+
+### Connecting your YouTube account
+
+**The YTarr browser extension (easiest).** It keeps YTarr's copy of your YouTube cookies fresh
+on its own: it sends them every 6 hours and whenever you sign in or out of YouTube.
+
+1. On your **Profile**, download the extension and unzip it.
+   - Chrome, Edge, Brave: open `chrome://extensions`, turn on **Developer mode**, choose
+     **Load unpacked** and pick the unzipped folder.
+   - Firefox: open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on** and
+     pick `manifest.json`. Firefox removes temporary add-ons when it restarts, until the
+     extension is published on addons.mozilla.org.
+2. Sign in to YouTube in that browser.
+3. On your Profile, choose **Create a connection code** and copy it. Click the YTarr icon in the
+   toolbar, choose **Connect to YTarr**, paste the code and allow access to your YTarr address.
+
+The Profile page shows when the extension last sent cookies. **Disconnect** (in the extension or
+on the Profile page) stops it; a new code replaces the old one. The extension reads only
+youtube.com cookies, sends them only to your YTarr, and shows a **!** badge if a send fails.
+
+**Or upload a `cookies.txt`.** Export youtube.com cookies with an extension such as "Get
+cookies.txt LOCALLY" and upload the file. They last longest if you export them from a private
+window and then close it without signing out. Uploaded cookies expire, so you'll need to upload
+them again from time to time.
 
 ## Credits
 

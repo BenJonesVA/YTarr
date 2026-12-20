@@ -6,6 +6,9 @@ import {
   Button,
   Card,
   Center,
+  Code,
+  CopyButton,
+  Divider,
   FileButton,
   Group,
   List,
@@ -16,11 +19,11 @@ import {
   Title,
 } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
-import { IconBrandYoutube, IconTrash, IconUpload } from "@tabler/icons-react";
+import { IconBrandYoutube, IconPuzzle, IconTrash, IconUpload } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
 import { useEffect, useState, type ReactNode } from "react";
-import { api, del, put, type Profile } from "../api";
+import { api, del, post, put, type Profile } from "../api";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -33,11 +36,149 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+/** The connection code the extension takes: this server's address plus the token. */
+function connectionCode(token: string): string {
+  const json = JSON.stringify({ s: window.location.origin, t: token });
+  return "ytarr:" + btoa(json).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function ExtensionSetup({
+  profile: p,
+  onChange,
+  onError,
+}: {
+  profile: Profile;
+  onChange: (p: Profile) => void;
+  onError: (e: Error) => void;
+}) {
+  const [code, setCode] = useState<string | null>(null);
+  const ext = p.extension;
+  const pair = useMutation({
+    mutationFn: () => post<{ token: string; profile: Profile }>("/api/me/extension"),
+    onSuccess: (r) => {
+      setCode(connectionCode(r.token));
+      onChange(r.profile);
+    },
+    onError,
+  });
+  const unpair = useMutation({
+    mutationFn: () => del<Profile>("/api/me/extension"),
+    onSuccess: (r) => {
+      setCode(null);
+      onChange(r);
+    },
+    onError,
+  });
+  useEffect(() => {
+    if (ext.synced_at) setCode(null);
+  }, [ext.synced_at]);
+
+  if (ext.paired && ext.synced_at && !code) {
+    return (
+      <Group>
+        <IconPuzzle size={18} />
+        <Text size="sm">
+          Connected{ext.browser ? ` in ${ext.browser}` : ""} · cookies sent{" "}
+          {dayjs(ext.synced_at).fromNow()}
+        </Text>
+        <Button variant="default" size="xs" onClick={() => pair.mutate()} loading={pair.isPending}>
+          Connect another browser
+        </Button>
+        <Button
+          variant="subtle"
+          color="red"
+          size="xs"
+          onClick={() => unpair.mutate()}
+          loading={unpair.isPending}
+        >
+          Disconnect
+        </Button>
+      </Group>
+    );
+  }
+
+  return (
+    <Stack gap="xs">
+      <Text size="sm" c="dimmed">
+        It sends your YouTube cookies to YTarr every few hours and whenever you sign in, so they
+        never go stale. It reads no other site.
+      </Text>
+      <List type="ordered" size="sm" spacing={6}>
+        <List.Item>
+          <Anchor href="/ytarr-extension.zip" download>
+            Download the extension
+          </Anchor>{" "}
+          and unzip it.
+          <List size="xs" c="dimmed" withPadding mt={4}>
+            <List.Item>
+              Chrome, Edge, Brave: open <Code>chrome://extensions</Code>, turn on Developer mode,
+              choose Load unpacked and pick the unzipped folder.
+            </List.Item>
+            <List.Item>
+              Firefox: open <Code>about:debugging#/runtime/this-firefox</Code>, choose Load
+              Temporary Add-on and pick <Code>manifest.json</Code> (Firefox removes it when it
+              restarts).
+            </List.Item>
+          </List>
+        </List.Item>
+        <List.Item>Make sure you're signed in to YouTube in that browser.</List.Item>
+        <List.Item>
+          {code ? (
+            <Stack gap={6}>
+              <Text size="sm">
+                Click the YTarr icon in your browser's toolbar (in Chrome it may be under the
+                puzzle-piece menu), choose Connect to YTarr and paste this code. Keep it private: it
+                lets that browser update your YouTube cookies.
+              </Text>
+              <Group gap="xs" wrap="nowrap">
+                <Code style={{ wordBreak: "break-all" }}>{code}</Code>
+                <CopyButton value={code}>
+                  {({ copied, copy }) => (
+                    <Button
+                      style={{ flexShrink: 0 }}
+                      size="xs"
+                      variant="light"
+                      color={copied ? "teal" : undefined}
+                      onClick={copy}
+                    >
+                      {copied ? "Copied" : "Copy"}
+                    </Button>
+                  )}
+                </CopyButton>
+              </Group>
+              <Group gap="xs">
+                <Loader size="xs" />
+                <Text size="xs" c="dimmed">
+                  Waiting for the extension…
+                </Text>
+              </Group>
+            </Stack>
+          ) : (
+            <Button
+              size="xs"
+              leftSection={<IconPuzzle size={14} />}
+              loading={pair.isPending}
+              onClick={() => pair.mutate()}
+            >
+              {ext.paired ? "Make a new connection code" : "Create a connection code"}
+            </Button>
+          )}
+        </List.Item>
+      </List>
+    </Stack>
+  );
+}
+
 export function ProfilePage() {
   const qc = useQueryClient();
   const profile = useQuery({
     queryKey: ["profile"],
     queryFn: () => api<Profile>("/api/me/profile"),
+    // While a new extension connection waits for its first send, watch for it.
+    refetchInterval: (q) => {
+      const ext = q.state.data?.extension;
+      return ext?.paired && !ext.synced_at ? 3000 : false;
+    },
   });
   const [handle, setHandle] = useState("");
   useEffect(() => setHandle(profile.data?.yt_handle ?? ""), [profile.data?.yt_handle]);
@@ -148,23 +289,9 @@ export function ProfilePage() {
       <Section title="YouTube's recommendations for you">
         <Text size="sm">
           YouTube only shows your Home feed, subscriptions and watch history to you, signed in. To
-          use them, export your YouTube cookies from a browser where you're signed in and upload the
-          file here.
+          use them, YTarr needs your YouTube sign-in cookies. It keeps them encrypted, uses them
+          only to read those feeds (never to download), and you can remove them here at any time.
         </Text>
-        <List size="sm" spacing={4} c="dimmed">
-          <List.Item>
-            Use an extension such as “Get cookies.txt LOCALLY” on youtube.com and save the file.
-          </List.Item>
-          <List.Item>
-            YTarr keeps only the YouTube and Google cookies from it, encrypted, and uses them only
-            to read your feeds, never to download.
-          </List.Item>
-          <List.Item>
-            They let YTarr act as your Google account on YouTube. Consider a separate browser
-            profile, and remove them here at any time.
-          </List.Item>
-          <List.Item>Cookies expire: when they do, upload a fresh export.</List.Item>
-        </List>
         {p.yt_feed_error && (
           <Alert color="orange" title="Your YouTube cookies need attention">
             {p.yt_feed_error}
@@ -181,18 +308,6 @@ export function ProfilePage() {
               Not connected
             </Badge>
           )}
-          <FileButton onChange={(f) => f && upload.mutate(f)} accept=".txt,text/plain">
-            {(props) => (
-              <Button
-                {...props}
-                variant="default"
-                leftSection={<IconUpload size={16} />}
-                loading={upload.isPending}
-              >
-                {p.yt_cookies ? "Upload new cookies" : "Upload cookies.txt"}
-              </Button>
-            )}
-          </FileButton>
           {p.yt_cookies && (
             <Button
               variant="subtle"
@@ -201,15 +316,39 @@ export function ProfilePage() {
               loading={removeCookies.isPending}
               onClick={() => removeCookies.mutate()}
             >
-              Remove
+              Remove cookies
             </Button>
           )}
         </Group>
-        {upload.isPending && (
-          <Text size="xs" c="dimmed">
-            Checking the cookies with YouTube…
-          </Text>
-        )}
+
+        <Divider label="Easiest: the YTarr browser extension" labelPosition="left" />
+        <ExtensionSetup profile={p} onChange={saved} onError={onError} />
+
+        <Divider label="Or upload a cookies.txt file" labelPosition="left" />
+        <Text size="sm" c="dimmed">
+          Export youtube.com cookies with an extension such as “Get cookies.txt LOCALLY”. They last
+          longest if you export them from a private window and then close it without signing out.
+          Uploaded cookies expire: when they do, upload a fresh export.
+        </Text>
+        <Group>
+          <FileButton onChange={(f) => f && upload.mutate(f)} accept=".txt,text/plain">
+            {(props) => (
+              <Button
+                {...props}
+                variant="default"
+                leftSection={<IconUpload size={16} />}
+                loading={upload.isPending}
+              >
+                Upload cookies.txt
+              </Button>
+            )}
+          </FileButton>
+          {upload.isPending && (
+            <Text size="xs" c="dimmed">
+              Checking the cookies with YouTube…
+            </Text>
+          )}
+        </Group>
       </Section>
 
       <Section title="Plex">

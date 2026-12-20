@@ -383,6 +383,12 @@ export interface Profile {
   yt_feed_error: string | null;
   recs_refreshed_at: string | null;
   plex_history: boolean;
+  extension: {
+    paired: boolean;
+    browser: string | null;
+    paired_at: string | null;
+    synced_at: string | null;
+  };
 }
 
 export type RequestStatus = "pending" | "approved" | "declined" | "added";
