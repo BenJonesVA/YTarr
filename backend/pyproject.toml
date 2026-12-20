@@ -19,6 +19,7 @@ dependencies = [
     "pip>=24",
     "yt-dlp[default,curl-cffi]>=2025.11.12",
     "cryptography>=51.0.1",
+    "apprise>=1.9",
 ]
 
 [project.scripts]

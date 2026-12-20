@@ -22,7 +22,7 @@ from ytarr.db.models import (
 )
 from ytarr.db.session import get_session
 from ytarr.logs import get_logger
-from ytarr.services import activity, poller
+from ytarr.services import activity, notify, poller
 from ytarr.services import channels as channel_svc
 from ytarr.services.youtube_urls import InvalidChannelInput, is_channel_id
 from ytarr.services.ytdlp import Throttled, YtdlpError
@@ -146,6 +146,13 @@ async def create_request(
         _settle(s, cid, RequestStatus.APPROVED, "auto")
     else:
         activity.record(s, "requests", f"{me.username} asked for {meta['name']}", channel_id=cid)
+        notify.emit(
+            notify.Event.REQUEST,
+            "Channel request",
+            f"{me.username} asked for {meta['name']}\nhttps://www.youtube.com/channel/{cid}",
+            image=meta.get("avatar_url"),
+            line=f"{me.username} asked for {meta['name']}",
+        )
     if rec := s.exec(
         select(Recommendation).where(
             Recommendation.user_id == me.id, Recommendation.channel_id == cid

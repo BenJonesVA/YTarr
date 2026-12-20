@@ -18,7 +18,7 @@ from ytarr.logs import get_logger
 from ytarr.plex import changes as plex_changes
 from ytarr.rules import engine
 from ytarr.rules.schema import Group
-from ytarr.services import activity, hub, jobs, library
+from ytarr.services import activity, hub, jobs, library, notify
 from ytarr.services import settings as settings_svc
 
 log = get_logger(__name__)
@@ -115,6 +115,8 @@ def run(s: Session, *, delete: bool = True, now: datetime | None = None) -> Resu
 
     if delete and (res.deleted or res.marked or res.unmarked):
         activity.record(s, "cleanup", f"Cleanup: {res.summary()}")
+        if res.deleted or res.marked:
+            notify.emit(notify.Event.CLEANUP, "YTarr cleanup", res.summary())
     if res.marked or res.unmarked or res.deleted or stale:
         plex_changes.leaving_changed()
     if res.marked or res.unmarked or res.deleted:

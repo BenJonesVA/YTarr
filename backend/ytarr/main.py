@@ -17,10 +17,12 @@ from ytarr.api import (
     channels,
     cleanup,
     extension,
+    notifications,
     plex,
     queue_routes,
     recommendations,
     requests,
+    stats,
     system,
     users,
 )
@@ -90,7 +92,9 @@ def create_app() -> FastAPI:
         plex_provider.router,
         queue_routes.router,
         recommendations.router,
+        notifications.router,
         requests.router,
+        stats.router,
         system.router,
         users.router,
     ):

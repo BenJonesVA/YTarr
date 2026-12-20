@@ -265,3 +265,27 @@ class ActivityEvent(SQLModel, table=True):
     message: str
     channel_id: str | None = None
     video_id: str | None = None
+
+
+class Notifier(SQLModel, table=True):
+    """Somewhere to send notifications: an Apprise URL (Discord, ntfy, Telegram, email...)."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    name: str
+    url_enc: str  # the Apprise URL, encrypted: it holds webhook tokens and passwords
+    events: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    enabled: bool = True
+    created_at: datetime = Field(default_factory=utcnow, sa_type=UTCDateTime)
+    last_sent_at: datetime | None = Field(default=None, sa_type=UTCDateTime)
+    last_error: str | None = None
+
+
+class StatSnapshot(SQLModel, table=True):
+    """The library's size on a day (UTC), for the growth charts. Today's row is kept current."""
+
+    day: str = Field(primary_key=True, description="YYYY-MM-DD")
+    channels: int = 0
+    videos: int = 0  # downloaded videos on disk
+    bytes: int = 0
+    watched: int = 0  # of those, watched in Plex
+    free_bytes: int | None = None
