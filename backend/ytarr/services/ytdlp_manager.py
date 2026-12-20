@@ -15,7 +15,7 @@ import httpx
 from ytarr.config import get_env
 from ytarr.db.session import session_scope
 from ytarr.logs import get_logger
-from ytarr.services import activity, jobs
+from ytarr.services import activity, jobs, notify
 from ytarr.services import settings as settings_svc
 from ytarr.services.ytdlp import run_op
 from ytarr.ytdlp_path import active_dir, ytdlp_root
@@ -86,6 +86,7 @@ async def check(update: bool = False) -> dict[str, Any]:
                 _save_state(installed=new, updated_at=datetime.now(UTC).isoformat())
                 with session_scope() as s:
                     activity.record(s, "ytdlp", f"yt-dlp updated {current} → {new}")
+                notify.emit(notify.Event.UPDATES, "yt-dlp updated", f"{current} → {new}")
             except Exception as e:
                 _save_state(last_error=f"update failed: {e}")
                 with session_scope() as s:

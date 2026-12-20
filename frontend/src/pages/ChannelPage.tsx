@@ -43,7 +43,7 @@ import {
 } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
-import { useState } from "react";
+import { Suspense, lazy, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { api, del, patch, post, type Channel, type Video, type VideoAction } from "../api";
 import { ChannelAvatar } from "../components/ChannelAvatar";
@@ -52,6 +52,10 @@ import { ChannelSettingsModal } from "../components/ChannelSettingsModal";
 import { ACTION_LABEL, canDo, ConfirmDelete, useVideoAction } from "../components/VideoActions";
 import { useLiveProgress } from "../components/Layout";
 import { ago, bytes, date, duration, statusColor } from "../format";
+
+const ChannelStats = lazy(() =>
+  import("../components/ChannelStats").then((m) => ({ default: m.ChannelStats })),
+);
 
 const PAGE = 50;
 const FILTERS = [
@@ -516,6 +520,9 @@ export function ChannelPage() {
           Paused: YTarr isn't checking this channel or downloading its queued videos.
         </Alert>
       )}
+      <Suspense fallback={null}>
+        <ChannelStats id={c.id} />
+      </Suspense>
       <Group justify="space-between">
         <SegmentedControl
           data={FILTERS.map((f) => ({

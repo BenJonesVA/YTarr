@@ -212,6 +212,20 @@ folder (`folder_name` column), so nothing moves and Plex doesn't see a new show.
   address is an optional host permission granted at pairing, so the extension can reach the
   server without CORS. Bad tokens are rate-limited in their own bucket, so a stale extension
   can't lock its owner out of the password login.
+- **Notifications** (`services/notify.py`): `Notifier` rows hold an Apprise URL (Fernet
+  encrypted, shown through Apprise's privacy mode) and a list of events. `notify.emit` only
+  appends to an in-process list, so it is safe inside transactions and from any thread; the
+  `notify` job flushes every 30 s, merging same-event messages into one ("12 new videos") and
+  sending with `async_notify`. Failures are captured from Apprise's log into `last_error` and
+  never reach the caller. Downloads flagged `backlog` don't notify. The `notify_health` job runs
+  the health checks every 5 minutes and emits only when a (source, level) pair appears or
+  clears; the seen set is stored in settings so a restart doesn't repeat alerts.
+- **Stats** (`services/stats.py`): `StatSnapshot` keeps one row per UTC day (channels, videos and
+  bytes on disk, watched, free space), upserted hourly. The first snapshot back-fills up to a
+  year from the `downloaded_at` of files on disk (an estimate: deleted files are gone from it).
+  Downloads per day come from `Video.downloaded_at`, cleanup from `CleanupEvent`, failures from
+  error-level download activity. Per-channel stats count uploads per month over every known
+  video, downloaded or not. Charts use `@mantine/charts`, loaded lazily, with a table view.
 - **What doesn't work:** YouTube removed the channels tab, and yt-dlp doesn't list a channel's
   featured channels, so "related channels" come from mentions and playlists instead. A handle
   alone can't reach someone's subscriptions or likes (private by default); that needs cookies.
@@ -228,4 +242,5 @@ folder (`folder_name` column), so nothing moves and Plex doesn't see a new show.
 5. **Users and recommendations**: Sign in with Plex (owner = admin, shared users = users),
    Seerr-style channel requests with per-user auto-approve, per-user YouTube profile and
    encrypted cookies, "For you" recommendations and an "Up next" list: done.
-6. **Notifications and stats.**
+6. **Notifications and stats**: Apprise notifications with per-target events, grouped bursts
+   and health-change alerts; a Stats page and per-channel stats: done.

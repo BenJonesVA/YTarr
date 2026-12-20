@@ -260,6 +260,7 @@ USER_ROUTES = {
     ("GET", "/api/channels/{channel_id}"),
     ("GET", "/api/channels/{channel_id}/avatar"),
     ("GET", "/api/channels/{channel_id}/videos"),
+    ("GET", "/api/channels/{channel_id}/stats"),
     ("GET", "/api/requests"),
     ("POST", "/api/requests"),
     ("DELETE", "/api/requests/{request_id}"),

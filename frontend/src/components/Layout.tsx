@@ -2,6 +2,8 @@ import { AppShell, Avatar, Badge, Burger, Group, NavLink, Text, Title } from "@m
 import { useDisclosure } from "@mantine/hooks";
 import {
   IconActivity,
+  IconBell,
+  IconChartBar,
   IconDownload,
   IconInbox,
   IconSparkles,
@@ -98,6 +100,7 @@ export function Layout() {
           badgeColor: "yellow",
         },
         { to: "/activity", label: "Activity", icon: IconActivity, match: (p) => p === "/activity" },
+        { to: "/stats", label: "Stats", icon: IconChartBar, match: (p) => p === "/stats" },
         {
           to: "/system",
           label: "System",
@@ -108,6 +111,12 @@ export function Layout() {
         },
         { to: "/users", label: "Users", icon: IconUsers, match: (p) => p === "/users" },
         { to: "/plex", label: "Plex", icon: IconDeviceTv, match: (p) => p === "/plex" },
+        {
+          to: "/notifications",
+          label: "Notifications",
+          icon: IconBell,
+          match: (p) => p === "/notifications",
+        },
         {
           to: "/settings",
           label: "Settings",

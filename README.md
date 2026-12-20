@@ -5,7 +5,7 @@ new uploads, downloads them with [yt-dlp](https://github.com/yt-dlp/yt-dlp), and
 Plex shows each channel as a TV show: the channel avatar is the poster, one season per year, and
 each video is an episode.
 
-> **Status:** Phase 5 (users and recommendations). See [SPEC.md](SPEC.md) and
+> **Status:** Phase 6 (notifications and stats). See [SPEC.md](SPEC.md) and
 > [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Features (so far)
@@ -41,6 +41,12 @@ each video is an episode.
 - Recommendations: channels you might like, from your YouTube Home feed, subscriptions and
   history (with your own YouTube cookies), your public YouTube playlists, and what you watch in
   Plex. Plus an "Up next" list of new, unwatched downloads from the channels you watch most.
+- Notifications to Discord, ntfy, Telegram, email, Gotify, Pushover, Slack and 100+ other
+  services (through [Apprise](https://github.com/caronc/apprise)), for new videos, failed
+  downloads, channel requests, cleanups, problems, new users and yt-dlp updates
+- Stats: library size over time, downloads and cleanup per day, the biggest channels and how
+  much of each you've watched; per-channel stats (upload rhythm, typical length, uploads per
+  month) on each channel's page
 
 ## Install (Docker)
 
@@ -239,6 +245,27 @@ youtube.com cookies, sends them only to your YTarr, and shows a **!** badge if a
 cookies.txt LOCALLY" and upload the file. They last longest if you export them from a private
 window and then close it without signing out. Uploaded cookies expire, so you'll need to upload
 them again from time to time.
+
+## Notifications
+
+On the **Notifications** page, choose **Add**, pick a service and paste its URL (the dialog says
+where to find it: a Discord webhook URL or an ntfy topic address work as they are). Tick the
+events you want and **Send a test**. You can add as many targets as you like, each with its own
+events.
+
+- Several things at once (a channel's new uploads, a batch of failures) arrive as one message.
+- **New video downloaded** covers new uploads only, not the back catalog of a channel you just
+  added.
+- **Problems** come from the System page's health checks: you hear when one appears and when it
+  clears, not every five minutes while it lasts.
+- URLs are stored encrypted (they hold webhook tokens and passwords) and shown masked.
+
+## Stats
+
+The **Stats** page (admins) shows the library's size over time, downloads and cleanup per day,
+totals, and the biggest channels. Each chart has a **Table** view with the exact numbers. YTarr
+records the library's size hourly; for the days before it started, the history is estimated from
+the files on disk. Each channel's page shows its own numbers, which everyone can see.
 
 ## Credits
 

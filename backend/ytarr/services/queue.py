@@ -20,7 +20,7 @@ from ytarr.config import get_env
 from ytarr.db.models import Channel, Video, VideoKind, VideoStatus, utcnow
 from ytarr.db.session import session_scope
 from ytarr.logs import get_logger
-from ytarr.services import activity, hub, library, naming
+from ytarr.services import activity, hub, library, naming, notify
 from ytarr.services import settings as settings_svc
 from ytarr.services.channels import effective
 from ytarr.services.errors import MAX_ATTEMPTS, ErrorKind, classify, retry_delay
@@ -327,6 +327,13 @@ class DownloadQueue:
             activity.record(
                 s, "download", f"Downloaded {ch.name}: {v.title}", channel_id=ch.id, video_id=v.id
             )
+            if not v.backlog:  # a new channel's back catalog would be a flood
+                notify.emit(
+                    notify.Event.DOWNLOAD,
+                    ch.name,
+                    f"{v.title}\nhttps://www.youtube.com/watch?v={v.id}",
+                    image=f"https://i.ytimg.com/vi/{v.id}/hqdefault.jpg",
+                )
 
     def _requeue(
         self, video_id: str, when: datetime, *, note: str, kind: VideoKind | None = None
@@ -367,6 +374,12 @@ class DownloadQueue:
                     level="error",
                     channel_id=v.channel_id,
                     video_id=v.id,
+                )
+                notify.emit(
+                    notify.Event.FAILED,
+                    "Download failed",
+                    f"{v.title}\n{summary}",
+                    line=f"{v.title}: {summary}",
                 )
             else:
                 v.status = VideoStatus.QUEUED

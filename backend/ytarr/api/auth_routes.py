@@ -17,7 +17,7 @@ from ytarr.plex import config as plex_config
 from ytarr.plex import tv
 from ytarr.plex.client import Plex, PlexError
 from ytarr.plex.config import PlexSettings
-from ytarr.services import activity
+from ytarr.services import activity, notify
 
 log = get_logger(__name__)
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -184,8 +184,12 @@ async def plex_pin_check(
         role = Role.ADMIN if access == "owner" else Role.USER  # the server's owner runs YTarr
         user = User(username=acct["username"], role=role, auto_approve=role == Role.ADMIN)
         activity.record(s, "users", f"{acct['username']} joined with Plex ({role.value})")
+        notify.emit(notify.Event.USERS, "New YTarr user", f"{acct['username']} joined with Plex")
     elif user.plex_id is None or user.last_login_at is None:
         activity.record(s, "users", f"{acct['username']} accepted their invite")
+        notify.emit(
+            notify.Event.USERS, "New YTarr user", f"{acct['username']} accepted their invite"
+        )
     if user.role != Role.ADMIN and access != "owner" and not cfg.allow_shared_users:
         raise HTTPException(403, "Sign-in for shared Plex users is turned off in YTarr")
     user.plex_id = acct["id"]

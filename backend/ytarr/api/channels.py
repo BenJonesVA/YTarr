@@ -18,6 +18,7 @@ from ytarr.logs import get_logger
 from ytarr.services import activity, imports, library, naming, poller
 from ytarr.services import channels as channel_svc
 from ytarr.services import settings as settings_svc
+from ytarr.services import stats as stats_svc
 from ytarr.services.filters import InvalidPattern, validate_pattern
 from ytarr.services.queue import queue
 from ytarr.services.youtube_urls import InvalidChannelInput
@@ -191,6 +192,12 @@ def import_channels(body: ImportBody, s: Session = Depends(get_session)) -> dict
     if added:
         spawn(poller.full_sync())
     return {"added": added, "skipped": len(body.channels) - added}
+
+
+@router.get("/{channel_id}/stats")
+def channel_stats(channel_id: str, s: Session = Depends(get_session)) -> dict[str, Any]:
+    s.get(Channel, channel_id) or _404()
+    return stats_svc.channel(s, channel_id)
 
 
 @router.get("/{channel_id}")

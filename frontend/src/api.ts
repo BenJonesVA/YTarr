@@ -459,3 +459,70 @@ export interface Recommendations {
   next_refresh_allowed: string | null;
   sources: { youtube_account: boolean; youtube_handle: boolean; plex: boolean };
 }
+
+export interface StatsDay {
+  day: string;
+  downloads: number;
+  downloaded_bytes: number;
+  cleaned: number;
+  cleaned_bytes: number;
+  failed: number;
+  library_bytes: number | null;
+  library_videos: number | null;
+}
+
+export interface StatsOverview {
+  days: number;
+  plex: boolean;
+  totals: {
+    channels: number;
+    paused_channels: number;
+    videos: number;
+    bytes: number;
+    free_bytes: number | null;
+    watched: number;
+    hours: number;
+    shorts: number;
+    lives: number;
+    queued: number;
+    failed: number;
+    skipped: number;
+    deleted: number;
+    freed_bytes: number;
+  };
+  series: StatsDay[];
+  top_channels: { id: string; name: string; videos: number; bytes: number; watched: number }[];
+}
+
+export interface ChannelStats {
+  downloaded: number;
+  bytes: number;
+  watched: number;
+  avg_duration: number | null;
+  known: number;
+  queued: number;
+  skipped: number;
+  failed: number;
+  deleted: number;
+  freed_bytes: number;
+  days_between_uploads: number | null;
+  uploads_per_month: { month: string; uploads: number }[];
+  plex: boolean;
+}
+
+export interface Notifier {
+  id: number;
+  name: string;
+  service: string | null;
+  url: string | null;
+  events: string[];
+  enabled: boolean;
+  last_sent_at: string | null;
+  last_error: string | null;
+}
+
+export interface NotifierList {
+  notifiers: Notifier[];
+  events: { id: string; label: string }[];
+  defaults: string[];
+}

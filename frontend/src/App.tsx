@@ -1,6 +1,6 @@
 import { Center, Loader } from "@mantine/core";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo } from "react";
+import { Suspense, lazy, useEffect, useMemo } from "react";
 import { Navigate, RouterProvider, createBrowserRouter } from "react-router";
 import { api } from "./api";
 import { MeProvider, type AuthState } from "./auth";
@@ -10,6 +10,7 @@ import { ChannelPage } from "./pages/ChannelPage";
 import { ChannelsPage } from "./pages/ChannelsPage";
 import { CleanupPage } from "./pages/CleanupPage";
 import { LoginPage } from "./pages/LoginPage";
+import { NotificationsPage } from "./pages/NotificationsPage";
 import { ForYouPage } from "./pages/ForYouPage";
 import { PlexPage } from "./pages/PlexPage";
 import { ProfilePage } from "./pages/ProfilePage";
@@ -19,6 +20,14 @@ import { RuleEditorPage } from "./pages/RuleEditorPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { SystemPage } from "./pages/SystemPage";
 import { UsersPage } from "./pages/UsersPage";
+
+// The charts library is large: load it only when someone opens a page with charts.
+const StatsPage = lazy(() => import("./pages/StatsPage").then((m) => ({ default: m.StatsPage })));
+const loading = (
+  <Center p="xl">
+    <Loader />
+  </Center>
+);
 
 const shared = [
   { path: "for-you", element: <ForYouPage /> },
@@ -35,6 +44,15 @@ const adminRoutes = [
   { path: "cleanup", element: <CleanupPage /> },
   { path: "cleanup/rules/:id", element: <RuleEditorPage /> },
   { path: "activity", element: <ActivityPage /> },
+  {
+    path: "stats",
+    element: (
+      <Suspense fallback={loading}>
+        <StatsPage />
+      </Suspense>
+    ),
+  },
+  { path: "notifications", element: <NotificationsPage /> },
   { path: "system", element: <SystemPage /> },
   { path: "settings", element: <SettingsPage /> },
   { path: "plex", element: <PlexPage /> },
