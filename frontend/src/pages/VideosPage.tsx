@@ -1,9 +1,11 @@
 import {
+  ActionIcon,
   Avatar,
   Button,
   Center,
   CloseButton,
   Group,
+  Menu,
   SegmentedControl,
   Select,
   Stack,
@@ -13,12 +15,27 @@ import {
   UnstyledButton,
 } from "@mantine/core";
 import { useDebouncedValue, useDisclosure } from "@mantine/hooks";
-import { IconSearch, IconVideoPlus } from "@tabler/icons-react";
+import {
+  IconDotsVertical,
+  IconPin,
+  IconPinnedOff,
+  IconSearch,
+  IconTrash,
+  IconVideoPlus,
+} from "@tabler/icons-react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { api, type Channel, type FeedFilter, type FeedPage, type SearchResult } from "../api";
-import { useCan } from "../auth";
+import {
+  api,
+  type Channel,
+  type FeedFilter,
+  type FeedPage,
+  type FeedVideo,
+  type SearchResult,
+} from "../api";
+import { can, useCan, useMe } from "../auth";
+import { ConfirmDelete, useVideoAction } from "../components/VideoActions";
 import { AddVideoModal } from "../components/AddVideoModal";
 import { VideoCard, VideoGrid, VideoGridSkeleton, timeLeft } from "../components/VideoCard";
 import { surfaces } from "../theme";
@@ -101,6 +118,10 @@ export function VideosPage() {
   const channel = params.get("channel") ?? "";
   const urlQ = params.get("q") ?? "";
   const canAdd = useCan("videos");
+  const me = useMe();
+  const mayKeep = can(me, "videos") || can(me, "cleanup"); // keeping and deleting
+  const act = useVideoAction();
+  const [deleting, setDeleting] = useState<FeedVideo | null>(null);
   const [addingVideo, adding] = useDisclosure();
   const [q, setQ] = useState(urlQ);
   const [debounced] = useDebouncedValue(q.trim(), 300);
@@ -212,10 +233,54 @@ export function VideosPage() {
               key={v.id}
               video={v}
               meta={filter === "continue" ? timeLeft(v) : undefined}
+              menu={
+                mayKeep && v.status === "downloaded" ? (
+                  <Menu position="bottom-end" withinPortal>
+                    <Menu.Target>
+                      <ActionIcon
+                        variant="subtle"
+                        color="gray"
+                        radius="xl"
+                        aria-label={`Actions for ${v.title}`}
+                      >
+                        <IconDotsVertical size={18} />
+                      </ActionIcon>
+                    </Menu.Target>
+                    <Menu.Dropdown>
+                      <Menu.Item
+                        leftSection={v.pinned ? <IconPinnedOff size={14} /> : <IconPin size={14} />}
+                        onClick={() =>
+                          act.mutate({ ids: [v.id], action: v.pinned ? "unpin" : "pin" })
+                        }
+                      >
+                        {v.pinned ? "Stop keeping" : "Keep"}
+                      </Menu.Item>
+                      <Menu.Item
+                        color="red"
+                        leftSection={<IconTrash size={14} />}
+                        onClick={() => setDeleting(v)}
+                      >
+                        Delete
+                      </Menu.Item>
+                    </Menu.Dropdown>
+                  </Menu>
+                ) : undefined
+              }
             />
           ))}
         </VideoGrid>
       )}
+
+      <ConfirmDelete
+        count={1}
+        size={deleting?.size_bytes ?? 0}
+        opened={deleting != null}
+        onClose={() => setDeleting(null)}
+        onConfirm={() => {
+          if (deleting) act.mutate({ ids: [deleting.id], action: "delete" });
+          setDeleting(null);
+        }}
+      />
 
       {feed.hasNextPage && (
         <Center>
