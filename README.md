@@ -95,7 +95,7 @@ docker compose up -d
 
 Open `http://<server>:8484`. The first visit asks you to create the admin account.
 
-Until images are published, build locally: `docker compose up -d --build` from this repo.
+Images are built for amd64 and arm64. `latest` follows `main`; version tags (`v1.2.3`) get their own tags. Nothing is built on your machine; `docker compose pull && docker compose up -d` updates to the newest image. To build from a checkout of this repo instead: `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`.
 
 ### Volumes
 

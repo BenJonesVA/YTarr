@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1
 
 # ---- Frontend build ----
-FROM node:24-slim AS frontend
+# Built once on the runner's own platform: the output is the same for every architecture.
+FROM --platform=$BUILDPLATFORM node:24-slim AS frontend
 WORKDIR /src
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --ignore-scripts --no-audit --no-fund
