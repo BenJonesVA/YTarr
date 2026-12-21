@@ -180,6 +180,8 @@ class DownloadQueue:
             "subtitles": app.write_subtitles,
             "subtitle_langs": app.subtitle_langs,
             "rate_limit": app.rate_limit,
+            "sponsorblock": eff.sponsorblock,
+            "sponsorblock_categories": app.sponsorblock_categories,
             "sleep_requests": app.sleep_requests_seconds,
         }
         hub.progress[video_id] = {

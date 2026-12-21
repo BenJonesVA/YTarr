@@ -12,6 +12,7 @@ from ytarr.config import Env
 from ytarr.db.models import BackfillMode, Channel, Video, VideoKind, VideoStatus, utcnow
 from ytarr.db.session import session_scope
 from ytarr.services import imports, jobs, videos
+from ytarr.services import settings as settings_svc
 from ytarr.services.channels import apply_changes, needs_deeper_listing, plan_changes
 from ytarr.services.queue import DownloadQueue
 
@@ -101,6 +102,21 @@ def test_title_filter_unqueues_automatic_but_not_manual(channel: Channel) -> Non
     apply()
     assert get("auto_______").skip_reason == "title filter"
     assert get("manual_____").status == VideoStatus.QUEUED
+
+
+def test_length_limit_unqueues_long_videos_and_channel_can_lift_it(channel: Channel) -> None:
+    add("long_______", duration=3 * 3600, status=VideoStatus.QUEUED, backlog=False)
+    add("ok_________", duration=600, status=VideoStatus.QUEUED, backlog=False)
+    with session_scope() as s:
+        app = settings_svc.load_settings(s)
+        app.max_minutes = 120
+        settings_svc.save_settings(s, app)
+    apply()
+    assert get("long_______").skip_reason == "too long"
+    assert get("ok_________").status == VideoStatus.QUEUED
+    set_channel(max_minutes=0)  # this channel: no limit
+    assert apply() == 1
+    assert get("long_______").status == VideoStatus.QUEUED
 
 
 def test_raising_last_n_queues_older_videos(channel: Channel) -> None:

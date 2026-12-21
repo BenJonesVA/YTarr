@@ -24,6 +24,17 @@ def test_filters() -> None:
     assert skip_reason("Movie TRAILER", VideoKind.VIDEO, exc) == "title filter"
 
 
+def test_length_filters() -> None:
+    f = FilterSettings(True, True, min_minutes=5, max_minutes=60)
+    assert skip_reason("x", VideoKind.VIDEO, f, 120) == "too short"
+    assert skip_reason("x", VideoKind.LIVE, f, 4 * 3600) == "too long"
+    assert skip_reason("x", VideoKind.VIDEO, f, 600) is None
+    assert skip_reason("x", VideoKind.VIDEO, f, None) is None  # length unknown: let it through
+    assert skip_reason("x", VideoKind.SHORT, f, 30) is None  # Shorts have their own switch
+    off = FilterSettings(True, True, min_minutes=0, max_minutes=0)
+    assert skip_reason("x", VideoKind.VIDEO, off, 5) is None
+
+
 def test_invalid_regex() -> None:
     with pytest.raises(InvalidPattern):
         validate_pattern("(unclosed")

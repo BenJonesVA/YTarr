@@ -27,6 +27,9 @@ export interface Channel {
   include_lives: boolean | null;
   title_include: string | null;
   title_exclude: string | null;
+  min_minutes: number | null;
+  max_minutes: number | null;
+  sponsorblock: SponsorBlockMode | null;
   backfill_mode: BackfillMode;
   backfill_value: string | null;
   paused: boolean;
@@ -152,6 +155,26 @@ export interface ActivityEvent {
   video_id: string | null;
 }
 
+export type SponsorBlockMode = "off" | "mark" | "remove";
+
+export const SPONSORBLOCK_CATEGORIES: { value: string; label: string }[] = [
+  { value: "sponsor", label: "Sponsors" },
+  { value: "selfpromo", label: "Self promotion" },
+  { value: "interaction", label: "Like / subscribe reminders" },
+  { value: "intro", label: "Intros" },
+  { value: "outro", label: "End cards and credits" },
+  { value: "preview", label: "Previews and recaps" },
+  { value: "hook", label: "Hooks and greetings" },
+  { value: "filler", label: "Filler tangents" },
+  { value: "music_offtopic", label: "Non-music in music videos" },
+];
+
+export const SPONSORBLOCK_MODES: { value: SponsorBlockMode; label: string }[] = [
+  { value: "off", label: "Off" },
+  { value: "mark", label: "Mark as chapters" },
+  { value: "remove", label: "Cut out of the file" },
+];
+
 export interface Settings {
   library_subdir: string;
   max_height: number;
@@ -160,6 +183,10 @@ export interface Settings {
   include_lives: boolean;
   title_include: string | null;
   title_exclude: string | null;
+  min_minutes: number | null;
+  max_minutes: number | null;
+  sponsorblock: SponsorBlockMode;
+  sponsorblock_categories: string[];
   write_subtitles: boolean;
   subtitle_langs: string;
   rss_interval_minutes: number;

@@ -32,10 +32,17 @@ class FilterSettings:
     include_lives: bool
     title_include: str | None = None
     title_exclude: str | None = None
+    min_minutes: int | None = None  # None or 0: no limit
+    max_minutes: int | None = None
 
 
-def skip_reason(title: str, kind: VideoKind, f: FilterSettings) -> str | None:
-    """None if the video passes, else a short human-readable reason."""
+def skip_reason(
+    title: str, kind: VideoKind, f: FilterSettings, duration: int | None = None
+) -> str | None:
+    """None if the video passes, else a short human-readable reason.
+
+    The length limits don't apply to Shorts (they have their own switch) or to videos whose
+    length isn't known yet."""
     if kind == VideoKind.UPCOMING:
         return "upcoming"
     if kind == VideoKind.SHORT and not f.include_shorts:
@@ -46,4 +53,9 @@ def skip_reason(title: str, kind: VideoKind, f: FilterSettings) -> str | None:
         return "title filter"
     if f.title_exclude and compile_pattern(f.title_exclude).search(title):
         return "title filter"
+    if duration is not None and kind != VideoKind.SHORT:
+        if f.min_minutes and duration < f.min_minutes * 60:
+            return "too short"
+        if f.max_minutes and duration > f.max_minutes * 60:
+            return "too long"
     return None

@@ -5,6 +5,7 @@ import {
   Group,
   List,
   Modal,
+  NumberInput,
   Select,
   SimpleGrid,
   Stack,
@@ -15,7 +16,15 @@ import {
 import { notifications } from "@mantine/notifications";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { api, patch, post, type Channel, type ChannelChanges, type Settings } from "../api";
+import {
+  api,
+  patch,
+  post,
+  SPONSORBLOCK_MODES,
+  type Channel,
+  type ChannelChanges,
+  type Settings,
+} from "../api";
 import { BackfillPicker, backfillFrom, backfillValue, type Backfill } from "./BackfillPicker";
 
 const HEIGHTS = ["2160", "1440", "1080", "720", "480", "360"];
@@ -28,6 +37,9 @@ interface Form {
   include_lives: string;
   title_include: string;
   title_exclude: string;
+  min_minutes: string;
+  max_minutes: string;
+  sponsorblock: string;
   paused: boolean;
   backfill: Backfill;
 }
@@ -42,6 +54,9 @@ function fromChannel(c: Channel): Form {
     include_lives: tri(c.include_lives),
     title_include: c.title_include ?? "",
     title_exclude: c.title_exclude ?? "",
+    min_minutes: c.min_minutes === null ? "" : String(c.min_minutes),
+    max_minutes: c.max_minutes === null ? "" : String(c.max_minutes),
+    sponsorblock: c.sponsorblock ?? DEFAULT,
     paused: c.paused,
     backfill: backfillFrom(c.backfill_mode, c.backfill_value),
   };
@@ -60,6 +75,9 @@ function toPatch(f: Form, c: Channel): Record<string, unknown> {
   pick("include_lives", f.include_lives, (v) => v === "yes");
   pick("title_include", f.title_include.trim(), String);
   pick("title_exclude", f.title_exclude.trim(), String);
+  pick("min_minutes", f.min_minutes, Number);
+  pick("max_minutes", f.max_minutes, Number);
+  pick("sponsorblock", f.sponsorblock, String);
   const value = backfillValue(f.backfill);
   if (f.backfill.mode !== c.backfill_mode || value !== c.backfill_value) {
     body.backfill_mode = f.backfill.mode;
@@ -272,6 +290,37 @@ export function ChannelSettingsModal({
               placeholder={d?.title_exclude ? `Default: ${d.title_exclude}` : "Nothing skipped"}
               value={form.title_exclude}
               onChange={(e) => set("title_exclude", e.currentTarget.value)}
+            />
+            <NumberInput
+              label="Skip shorter than (minutes)"
+              description="0 for no limit on this channel"
+              placeholder={d?.min_minutes ? `Default: ${d.min_minutes}` : "Default: no limit"}
+              min={0}
+              max={6000}
+              value={form.min_minutes}
+              onChange={(v) => set("min_minutes", String(v))}
+            />
+            <NumberInput
+              label="Skip longer than (minutes)"
+              description="0 for no limit on this channel"
+              placeholder={d?.max_minutes ? `Default: ${d.max_minutes}` : "Default: no limit"}
+              min={0}
+              max={6000}
+              value={form.max_minutes}
+              onChange={(v) => set("max_minutes", String(v))}
+            />
+            <Select
+              label="SponsorBlock"
+              value={form.sponsorblock}
+              onChange={(v) => set("sponsorblock", v ?? DEFAULT)}
+              data={[
+                {
+                  value: DEFAULT,
+                  label: `Default (${SPONSORBLOCK_MODES.find((m) => m.value === d?.sponsorblock)?.label.toLowerCase() ?? "…"})`,
+                },
+                ...SPONSORBLOCK_MODES,
+              ]}
+              allowDeselect={false}
             />
           </SimpleGrid>
           <Divider />

@@ -396,6 +396,8 @@ function overridesSummary(c: Channel): string[] {
   if (c.include_shorts !== null) out.push(c.include_shorts ? "shorts on" : "shorts off");
   if (c.include_lives !== null) out.push(c.include_lives ? "lives on" : "lives off");
   if (c.title_include || c.title_exclude) out.push("title filter");
+  if (c.min_minutes !== null || c.max_minutes !== null) out.push("length filter");
+  if (c.sponsorblock) out.push(`SponsorBlock ${c.sponsorblock}`);
   return out;
 }
 
@@ -445,6 +447,8 @@ const SKIP_LABEL: Record<string, string> = {
   short: "Shorts are turned off",
   livestream: "Livestreams are turned off",
   "title filter": "Left out by a title filter",
+  "too short": "Shorter than the length filter",
+  "too long": "Longer than the length filter",
 };
 
 const MISSING_BADGE: Partial<Record<Video["status"], string>> = {
