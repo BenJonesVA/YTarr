@@ -206,6 +206,7 @@ export interface Settings {
   pot_provider: "builtin" | "external" | "off";
   pot_url: string | null;
   update_check: boolean;
+  dependency_check: boolean;
   backup_enabled: boolean;
   backup_keep: number;
   cleanup_interval_hours: number;
@@ -318,6 +319,64 @@ export interface BulkResult {
   done: number;
   skipped: { id: string; reason: string }[];
   freed_bytes: number;
+}
+
+export type Severity = "critical" | "high" | "moderate" | "low" | "unknown";
+
+export interface DepPackage {
+  name: string;
+  version: string;
+  component: string;
+  ecosystem: string;
+  direct: boolean;
+  dev: boolean;
+  via: string[];
+}
+
+export interface DepFinding {
+  id: string;
+  aliases: string[];
+  summary: string;
+  severity: Severity;
+  component: string;
+  ecosystem: string;
+  pkg: string;
+  version: string;
+  direct: boolean;
+  dev: boolean;
+  via: string[];
+  fixed: string | null;
+  url: string;
+  published: string | null;
+  ignored?: { reason: string; at: string } | null;
+}
+
+export interface DepRuntime {
+  name: string;
+  running: string;
+  latest: string | null;
+  eol: string | null;
+  is_eol: boolean;
+  behind: boolean;
+  error: string | null;
+}
+
+export interface DepAudit {
+  checked_at: string | null;
+  last_success?: string | null;
+  ok?: boolean;
+  error?: string | null;
+  packages: DepPackage[];
+  findings: DepFinding[];
+  os_unfixed?: Record<string, number>;
+  runtimes?: DepRuntime[];
+}
+
+export interface Dependencies {
+  enabled: boolean;
+  running: boolean;
+  components: Record<string, string>;
+  audit: DepAudit | null;
 }
 
 export interface HealthCheck {

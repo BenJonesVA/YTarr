@@ -310,6 +310,12 @@ export function SettingsPage() {
           checked={form.update_check}
           onChange={(e) => set("update_check", e.currentTarget.checked)}
         />
+        <Switch
+          label="Check the software YTarr runs for known vulnerabilities (daily)"
+          description="Sends package names and versions to OSV.dev and shows the results on the Dependencies page."
+          checked={form.dependency_check}
+          onChange={(e) => set("dependency_check", e.currentTarget.checked)}
+        />
         <Group align="flex-end">
           <Switch
             label="Back up the database every night"

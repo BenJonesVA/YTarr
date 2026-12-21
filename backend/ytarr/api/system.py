@@ -3,11 +3,12 @@ from __future__ import annotations
 import asyncio
 import os
 import shutil
+from dataclasses import asdict
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from fastapi.responses import FileResponse
-from pydantic import ValidationError
+from pydantic import BaseModel, Field, ValidationError
 from sqlmodel import Session
 
 from ytarr import __version__, permissions, scheduler
@@ -22,6 +23,7 @@ from ytarr.services import (
     backup,
     cleanup,
     cookies,
+    deps,
     jobs,
     library,
     poller,
@@ -133,6 +135,50 @@ async def release_check() -> dict[str, Any]:
     return await release.check()
 
 
+@router.get("/system/dependencies", dependencies=auth)
+async def dependencies() -> dict[str, Any]:
+    audit = deps.get_audit()
+    ignores = deps.get_ignores()
+    if audit:
+        for f in audit["findings"]:
+            f["ignored"] = ignores.get(deps.ignore_key(f))
+    elif not deps.enabled() or deps.JOB not in jobs.running:
+        # Before the first check, still list what's installed.
+        pkgs = await asyncio.to_thread(deps.inventory)
+        audit = {"packages": [asdict(p) for p in pkgs], "findings": [], "checked_at": None}
+    return {
+        "enabled": deps.enabled(),
+        "running": deps.JOB in jobs.running,
+        "components": deps.COMPONENTS,
+        "audit": audit,
+    }
+
+
+@router.post("/system/dependencies/check", dependencies=auth, status_code=202)
+async def dependencies_check() -> dict[str, bool]:
+    if not deps.enabled():
+        raise HTTPException(409, "The dependency check is turned off in Settings")
+    if deps.JOB not in jobs.running:
+        spawn(deps.scheduled_check())
+        await asyncio.sleep(0.05)
+    return {"ok": True}
+
+
+class IgnoreBody(BaseModel):
+    key: str = Field(min_length=1, max_length=300)
+    reason: str | None = Field(None, max_length=500)
+
+
+@router.put("/system/dependencies/ignore", dependencies=auth)
+def dependencies_ignore(body: IgnoreBody) -> dict[str, bool]:
+    """Ignore a finding with a reason, so it can be revisited; a null reason alerts again."""
+    reason = body.reason.strip() if body.reason is not None else None
+    if reason == "":
+        raise HTTPException(422, "Say why it's safe to ignore, so it can be revisited later")
+    deps.set_ignore(body.key, reason)
+    return {"ok": True}
+
+
 @router.post("/system/ytdlp/check", dependencies=auth)
 async def ytdlp_check(update: bool = False) -> dict[str, Any]:
     if update:
@@ -178,6 +224,7 @@ _RUNNERS = {
     "rss": poller.poll_rss,
     "full_sync": lambda: poller.full_sync(force=True),
     "ytdlp_update": ytdlp_manager.scheduled_check,
+    deps.JOB: deps.scheduled_check,
     "cleanup": cleanup.scheduled_run,
     "plex_sync": plex_sync.scheduled_sync,
     "recommendations": recommend.scheduled_refresh,

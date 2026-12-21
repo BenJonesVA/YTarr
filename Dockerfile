@@ -42,6 +42,8 @@ RUN uv sync --frozen --no-build --no-dev --no-install-project
 COPY backend/ ./
 RUN uv sync --frozen --no-build --no-dev --no-editable
 COPY --from=frontend /src/dist /app/static
+# For the dependency check: the web app's packages are bundled into static/, so list them.
+COPY frontend/package-lock.json /app/sbom/web/package-lock.json
 # The PO token server, with its Deno dependency cache baked in (read-only at runtime).
 COPY --from=potserver /pot /opt/bgutil-pot
 RUN DENO_DIR=/opt/bgutil-pot/.cache/deno DENO_NO_UPDATE_CHECK=1 \
@@ -57,6 +59,7 @@ ENV PATH=/app/.venv/bin:$PATH \
     YTARR_MEDIA_DIR=/media \
     YTARR_STATIC_DIR=/app/static \
     YTARR_POT_SERVER_DIR=/opt/bgutil-pot \
+    YTARR_SBOM_DIR=/app/sbom \
     XDG_CACHE_HOME=/config/cache \
     DENO_DIR=/config/cache/deno \
     HOME=/config/home

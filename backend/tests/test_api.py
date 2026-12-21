@@ -209,6 +209,7 @@ def test_system_health_jobs_and_activity_filters(client: TestClient) -> None:
         "rss",
         "full_sync",
         "ytdlp_update",
+        "dependency_check",
         "cleanup",
         "plex_sync",
         "recommendations",

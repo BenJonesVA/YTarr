@@ -69,6 +69,8 @@ class AppSettings(BaseModel):
     pot_url: str | None = Field(None, description="External provider, e.g. http://bgutil:4416")
     # Ask GitHub once a day whether a newer YTarr release is out
     update_check: bool = True
+    # Check the software YTarr runs against OSV.dev's vulnerability data once a day
+    dependency_check: bool = True
 
     # Database backups in /config/backups
     backup_enabled: bool = True  # nightly

@@ -26,6 +26,8 @@ class Env(BaseSettings):
     # The bundled bgutil PO token server (set in the Docker image) and its loopback port.
     pot_server_dir: Path | None = None
     pot_port: int = 4416
+    # Lockfiles of software bundled into the image, for the dependency check.
+    sbom_dir: Path | None = None
     # Disable background jobs (tests, one-off commands).
     disable_scheduler: bool = False
 

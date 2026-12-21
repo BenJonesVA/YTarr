@@ -21,6 +21,7 @@ dependencies = [
     "cryptography>=51.0.1",
     "apprise>=1.9",
     "bgutil-ytdlp-pot-provider==2.0.2",
+    "packaging>=24",
 ]
 
 [project.scripts]

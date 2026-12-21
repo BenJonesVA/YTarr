@@ -106,7 +106,7 @@ docker compose up -d
 
 Open `http://<server>:8484`. The first visit asks you to create the admin account.
 
-Images are built for amd64 and arm64. `latest` follows `main`; each release gets its own tags (`1.2.3` and `1.2`), so you can pin `ghcr.io/benjonesva/ytarr:1.0` to stay on a release line. The System page shows which version and commit you're running and, once a day, asks GitHub whether a newer release is out (turn this off in Settings). Nothing is built on your machine; `docker compose pull && docker compose up -d` updates to the newest image. To build from a checkout of this repo instead: `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`.
+Images are built for amd64 and arm64. `latest` follows `main`; each release gets its own tags (`1.2.3` and `1.2`), so you can pin `ghcr.io/benjonesva/ytarr:1.0` to stay on a release line. The System page shows which version and commit you're running and, once a day, asks GitHub whether a newer release is out (turn this off in Settings). The Dependencies page lists the third-party software in the image (Python and npm packages, Debian packages such as ffmpeg, and the Python and Deno runtimes) and checks it daily for known vulnerabilities. It sends package names and versions to [OSV.dev](https://osv.dev) and GitHub, and nothing else about your server; this can also be turned off in Settings. Nothing is built on your machine; `docker compose pull && docker compose up -d` updates to the newest image. To build from a checkout of this repo instead: `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`.
 
 ### Volumes
 

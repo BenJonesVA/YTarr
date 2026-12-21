@@ -9,6 +9,7 @@ import { ActivityPage } from "./pages/ActivityPage";
 import { ChannelPage } from "./pages/ChannelPage";
 import { ChannelsPage } from "./pages/ChannelsPage";
 import { CleanupPage } from "./pages/CleanupPage";
+import { DependenciesPage } from "./pages/DependenciesPage";
 import { LoginPage } from "./pages/LoginPage";
 import { NotificationsPage } from "./pages/NotificationsPage";
 import { OverviewPage } from "./pages/OverviewPage";
@@ -59,6 +60,7 @@ const adminRoutes = [
   },
   { path: "notifications", element: <NotificationsPage /> },
   { path: "system", element: <SystemPage /> },
+  { path: "dependencies", element: <DependenciesPage /> },
   { path: "settings", element: <SettingsPage /> },
   { path: "plex", element: <PlexPage /> },
   { path: "users", element: <UsersPage /> },

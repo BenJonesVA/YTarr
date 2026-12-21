@@ -17,6 +17,7 @@ JOBS: dict[str, str] = {
     "rss": "Check RSS feeds",
     "full_sync": "Full channel sync",
     "ytdlp_update": "yt-dlp update check",
+    "dependency_check": "Dependency vulnerability check",
     "cleanup": "Cleanup rules",
     "plex_sync": "Plex sync",
     "recommendations": "Recommendations",

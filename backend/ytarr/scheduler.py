@@ -11,6 +11,7 @@ from ytarr.plex import sync as plex_sync
 from ytarr.services import (
     backup,
     cleanup,
+    deps,
     jobs,
     notify,
     poller,
@@ -56,6 +57,12 @@ def configure() -> None:
         release.check,
         IntervalTrigger(hours=24, jitter=1800),
         id="release_check",
+        replace_existing=True,
+    )
+    scheduler.add_job(
+        deps.scheduled_check,
+        IntervalTrigger(hours=24, start_date=_continue_from(deps.JOB, 24), jitter=1800),
+        id=deps.JOB,
         replace_existing=True,
     )
 
