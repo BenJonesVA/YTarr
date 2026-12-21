@@ -304,6 +304,12 @@ export function SettingsPage() {
           checked={form.ytdlp_auto_update}
           onChange={(e) => set("ytdlp_auto_update", e.currentTarget.checked)}
         />
+        <Switch
+          label="Check for new YTarr releases (daily)"
+          description="Asks GitHub for the latest release and shows it on the System page."
+          checked={form.update_check}
+          onChange={(e) => set("update_check", e.currentTarget.checked)}
+        />
         <Group align="flex-end">
           <Switch
             label="Back up the database every night"

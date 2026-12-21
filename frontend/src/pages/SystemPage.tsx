@@ -19,6 +19,7 @@ import {
   IconCircleCheck,
   IconDatabase,
   IconDownload,
+  IconExternalLink,
   IconInfoCircle,
   IconPlayerPlay,
   IconRefresh,
@@ -33,6 +34,7 @@ import {
   type BackupList,
   type HealthCheck,
   type JobInfo,
+  type ReleaseInfo,
   type SystemInfo,
 } from "../api";
 import { ago, bytes } from "../format";
@@ -203,11 +205,79 @@ function YtdlpAndStorage() {
     },
     onError: (e) => notifications.show({ color: "red", message: (e as Error).message }),
   });
+  const release = useMutation({
+    mutationFn: () => post<ReleaseInfo>("/api/system/release/check"),
+    onSuccess: (r) => {
+      qc.invalidateQueries({ queryKey: ["system"] });
+      if (r.last_error) notifications.show({ color: "red", message: r.last_error });
+    },
+    onError: (e) => notifications.show({ color: "red", message: (e as Error).message }),
+  });
   if (!sys.data) return <Loader />;
-  const { ytdlp, disk } = sys.data;
+  const { ytdlp, disk, release: rel } = sys.data;
   const outdated = ytdlp.latest && ytdlp.installed && ytdlp.latest !== ytdlp.installed;
   return (
     <>
+      <Section title="YTarr">
+        <Group justify="space-between">
+          <div>
+            <Text fw={500}>
+              {rel.current}
+              {rel.commit && (
+                <Text span size="sm" c="dimmed" ff="monospace" ml={6}>
+                  {rel.commit}
+                </Text>
+              )}
+              {rel.update_available ? (
+                <Badge color="orange" ml={6}>
+                  {rel.latest} available
+                </Badge>
+              ) : rel.latest ? (
+                <Badge color="teal" variant="light" ml={6}>
+                  up to date
+                </Badge>
+              ) : null}
+            </Text>
+            <Text size="xs" c="dimmed">
+              {rel.enabled
+                ? `Last checked ${ago(rel.last_check)}`
+                : "Release checks are off in Settings"}
+            </Text>
+            {rel.last_error && (
+              <Text size="xs" c="red">
+                {rel.last_error}
+              </Text>
+            )}
+          </div>
+          <Group>
+            {rel.enabled && (
+              <Button
+                variant="default"
+                onClick={() => release.mutate()}
+                loading={release.isPending}
+              >
+                Check
+              </Button>
+            )}
+            <Button
+              component="a"
+              href={rel.url}
+              target="_blank"
+              rel="noreferrer"
+              variant={rel.update_available ? "filled" : "default"}
+              rightSection={<IconExternalLink size={14} />}
+            >
+              {rel.update_available ? "What's new" : "Releases"}
+            </Button>
+          </Group>
+        </Group>
+        {rel.update_available && (
+          <Text size="xs" c="dimmed">
+            To update, pull the new image and recreate the container:{" "}
+            <code>{"docker compose pull && docker compose up -d"}</code>
+          </Text>
+        )}
+      </Section>
       <Section title="yt-dlp">
         <Group justify="space-between">
           <div>
@@ -279,9 +349,6 @@ function YtdlpAndStorage() {
           Library folder: <code>{sys.data.library_dir}</code>
         </Text>
       </Section>
-      <Text size="xs" c="dimmed" ta="center">
-        YTarr {sys.data.version}
-      </Text>
     </>
   );
 }

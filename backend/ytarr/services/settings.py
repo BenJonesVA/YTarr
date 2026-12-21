@@ -63,6 +63,8 @@ class AppSettings(BaseModel):
 
     # yt-dlp
     ytdlp_auto_update: bool = True
+    # Ask GitHub once a day whether a newer YTarr release is out
+    update_check: bool = True
 
     # Database backups in /config/backups
     backup_enabled: bool = True  # nightly

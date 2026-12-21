@@ -29,6 +29,7 @@ const KINDS = [
   { value: "queue", label: "Queue" },
   { value: "throttle", label: "Throttling" },
   { value: "ytdlp", label: "yt-dlp" },
+  { value: "release", label: "YTarr releases" },
   { value: "settings", label: "Settings" },
 ];
 

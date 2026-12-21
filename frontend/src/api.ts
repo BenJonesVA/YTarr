@@ -196,6 +196,7 @@ export interface Settings {
   sleep_requests_seconds: number;
   rate_limit: string | null;
   ytdlp_auto_update: boolean;
+  update_check: boolean;
   backup_enabled: boolean;
   backup_keep: number;
   cleanup_interval_hours: number;
@@ -203,8 +204,20 @@ export interface Settings {
   cookies_expire_at: string | null;
 }
 
+export interface ReleaseInfo {
+  current: string;
+  commit: string | null;
+  enabled: boolean;
+  latest: string | null;
+  url: string;
+  update_available: boolean;
+  last_check: string | null;
+  last_error: string | null;
+}
+
 export interface SystemInfo {
   version: string;
+  release: ReleaseInfo;
   ytdlp: {
     installed?: string;
     latest?: string;

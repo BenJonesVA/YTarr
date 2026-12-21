@@ -395,3 +395,69 @@ def test_backups_are_consistent_zips_pruned_and_admin_only(
     assert client.get("/api/system/backups/..%2Fytarr.db").status_code == 404
     client.post("/api/auth/logout")
     assert client.get("/api/system/backups").status_code == 401
+
+
+def test_release_check_reports_newer_versions_once_and_can_be_turned_off(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import httpx
+    from sqlmodel import select
+
+    from ytarr.db.models import ActivityEvent
+    from ytarr.services import release
+
+    replies = {"status": 404, "tag": "v1.0.0"}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        assert str(req.url) == release.LATEST_URL
+        if replies["status"] != 200:
+            return httpx.Response(replies["status"])
+        tag = replies["tag"]
+        return httpx.Response(200, json={"tag_name": tag, "html_url": f"https://x.test/{tag}"})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler), **kw)
+    )
+    monkeypatch.setattr(release, "__version__", "1.0.0")
+    monkeypatch.setenv("YTARR_COMMIT", "0123456789abcdef")
+
+    _login(client)
+
+    def check() -> dict[str, Any]:
+        r = client.post("/api/system/release/check")
+        assert r.status_code == 200
+        return r.json()
+
+    # No releases published yet: not an error, nothing to offer.
+    st = check()
+    assert st["latest"] is None and not st["update_available"] and st["last_error"] is None
+    assert st["commit"] == "0123456"
+
+    replies.update(status=200, tag="v1.0.0")
+    st = check()
+    assert st["latest"] == "1.0.0" and not st["update_available"]
+
+    replies["tag"] = "v1.2.0"
+    st = check()
+    assert st["update_available"] and st["url"] == "https://x.test/v1.2.0"
+    assert client.get("/api/system").json()["release"]["latest"] == "1.2.0"
+    check()  # the same release is announced once
+
+    def announced() -> list[str]:
+        with session_scope() as s:
+            rows = s.exec(select(ActivityEvent).where(ActivityEvent.kind == "release")).all()
+            return [e.message for e in rows]
+
+    assert announced() == ["YTarr 1.2.0 is available (running 1.0.0)"]
+
+    replies["status"] = 500
+    st = check()
+    assert st["last_error"] and st["latest"] == "1.2.0"  # keeps the last good answer
+
+    # Turned off: no request is made and nothing is shown.
+    assert client.put("/api/settings", json={"update_check": False}).status_code == 200
+    replies["status"] = 200
+    monkeypatch.setattr(httpx, "AsyncClient", None)  # any request would now fail
+    st = check()
+    assert not st["enabled"] and st["latest"] is None and not st["update_available"]

@@ -49,7 +49,7 @@ EVENT_LABELS = {
     Event.CLEANUP: "Cleanup marked videos as leaving soon or deleted them",
     Event.HEALTH: "A problem appears or clears (disk space, YouTube throttling, yt-dlp, Plex)",
     Event.USERS: "Someone joined YTarr",
-    Event.UPDATES: "yt-dlp was updated",
+    Event.UPDATES: "yt-dlp was updated, or a new YTarr release is out",
 }
 
 
