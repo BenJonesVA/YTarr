@@ -7,6 +7,7 @@ import {
   FileButton,
   Group,
   Loader,
+  MultiSelect,
   NumberInput,
   Select,
   SimpleGrid,
@@ -20,7 +21,15 @@ import { notifications } from "@mantine/notifications";
 import { IconCookie } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
-import { api, del, put, type Settings } from "../api";
+import {
+  api,
+  del,
+  put,
+  SPONSORBLOCK_CATEGORIES,
+  SPONSORBLOCK_MODES,
+  type Settings,
+  type SponsorBlockMode,
+} from "../api";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -116,6 +125,9 @@ export function SettingsPage() {
   if (!form) return <Loader />;
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => setForm({ ...form, [k]: v });
   const num = (k: keyof Settings) => (v: number | string) => set(k, Number(v) as never);
+  // Empty or 0 means no limit.
+  const minutes = (k: "min_minutes" | "max_minutes") => (v: number | string) =>
+    set(k, v === "" || Number(v) === 0 ? null : Number(v));
   const dirty = JSON.stringify(form) !== JSON.stringify(settings.data);
 
   return (
@@ -172,6 +184,50 @@ export function SettingsPage() {
             value={form.title_exclude ?? ""}
             onChange={(e) => set("title_exclude", e.currentTarget.value || null)}
           />
+        </SimpleGrid>
+        <SimpleGrid cols={{ base: 1, sm: 2 }}>
+          <NumberInput
+            label="Skip videos shorter than (minutes)"
+            description="Shorts aren't affected; they have their own switch"
+            placeholder="No limit"
+            min={0}
+            max={6000}
+            value={form.min_minutes ?? ""}
+            onChange={minutes("min_minutes")}
+          />
+          <NumberInput
+            label="Skip videos longer than (minutes)"
+            description="Handy for multi-hour stream recordings"
+            placeholder="No limit"
+            min={0}
+            max={6000}
+            value={form.max_minutes ?? ""}
+            onChange={minutes("max_minutes")}
+          />
+        </SimpleGrid>
+        <SimpleGrid cols={{ base: 1, sm: 2 }}>
+          <Select
+            label="SponsorBlock"
+            description="Uses community-submitted segments from sponsor.ajay.app"
+            value={form.sponsorblock}
+            onChange={(v) => v && set("sponsorblock", v as SponsorBlockMode)}
+            data={SPONSORBLOCK_MODES}
+            allowDeselect={false}
+          />
+          {form.sponsorblock !== "off" && (
+            <MultiSelect
+              label="Segments"
+              description={
+                form.sponsorblock === "remove"
+                  ? "Cut from the video. Separate subtitle files aren't adjusted."
+                  : "Shown as chapters in Plex and the player"
+              }
+              value={form.sponsorblock_categories}
+              onChange={(v) => set("sponsorblock_categories", v)}
+              data={SPONSORBLOCK_CATEGORIES}
+              error={form.sponsorblock_categories.length ? undefined : "Pick at least one"}
+            />
+          )}
         </SimpleGrid>
         <Switch
           label="Download subtitles"

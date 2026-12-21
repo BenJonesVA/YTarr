@@ -79,6 +79,9 @@ class Channel(SQLModel, table=True):
     include_lives: bool | None = None
     title_include: str | None = None
     title_exclude: str | None = None
+    min_minutes: int | None = None  # 0 turns off a global limit for this channel
+    max_minutes: int | None = None
+    sponsorblock: str | None = None  # off / mark / remove
 
     backfill_mode: BackfillMode = BackfillMode.NONE
     backfill_value: str | None = None  # N for last_n, ISO date for since

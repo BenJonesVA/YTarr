@@ -33,8 +33,11 @@ each video is an episode.
   traffic instead of hammering it.
 - yt-dlp updates itself daily (or on demand) without restarting the container
 - Optional cookies file for age-restricted or members-only videos
+- Skip videos by title (regex) or length, e.g. leave out multi-hour stream recordings
+- SponsorBlock: mark sponsor, self-promo and other segments as chapters, or cut them out of the
+  file
 - Per-channel overrides of the global defaults: quality, container, Shorts, livestreams, title
-  filters, backfill, paused. After a change YTarr previews what it would mean for videos it has
+  and length filters, SponsorBlock, backfill, paused. After a change YTarr previews what it would mean for videos it has
   already found (queue these, unqueue those) and applies it only if you confirm.
 - Per-video actions, one at a time or in bulk: download now, re-download (the old file stays
   until the new one lands), delete the file, ignore

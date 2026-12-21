@@ -40,6 +40,7 @@ class Effective:
     max_height: int
     container: str
     filters: FilterSettings
+    sponsorblock: str
 
 
 def effective(channel: Channel, app: AppSettings) -> Effective:
@@ -54,7 +55,10 @@ def effective(channel: Channel, app: AppSettings) -> Effective:
             include_lives=pick(channel.include_lives, app.include_lives),
             title_include=channel.title_include or app.title_include,
             title_exclude=channel.title_exclude or app.title_exclude,
+            min_minutes=pick(channel.min_minutes, app.min_minutes),
+            max_minutes=pick(channel.max_minutes, app.max_minutes),
         ),
+        sponsorblock=pick(channel.sponsorblock, app.sponsorblock),
     )
 
 
@@ -325,7 +329,7 @@ def ingest(
                 and kind != VideoKind.UPCOMING
             ):
                 v.kind = kind
-                reason = skip_reason(v.title, kind, eff.filters)
+                reason = skip_reason(v.title, kind, eff.filters, v.duration)
                 v.status, v.skip_reason = (
                     (VideoStatus.SKIPPED, reason) if reason else (VideoStatus.QUEUED, None)
                 )
@@ -343,7 +347,7 @@ def ingest(
             published_at=_entry_published(e),
             backlog=initial or defer_backfill,
         )
-        reason = skip_reason(v.title, kind, eff.filters)
+        reason = skip_reason(v.title, kind, eff.filters, v.duration)
         if reason:
             v.status, v.skip_reason = VideoStatus.SKIPPED, reason
         elif defer_backfill:
@@ -382,7 +386,7 @@ def _apply_backfill(ch: Channel, candidates: list[Video]) -> int:
 # ---- re-applying settings to videos we already know about ----
 
 BEFORE_SUB = "before subscription"
-FILTER_REASONS = {"short", "livestream", "title filter", BEFORE_SUB}
+FILTER_REASONS = {"short", "livestream", "title filter", "too short", "too long", BEFORE_SUB}
 
 
 @dataclass
@@ -420,7 +424,7 @@ def plan_changes(s: Session, channel_id: str) -> list[Change]:
     rank = 0  # position among videos that pass the filters, newest first
     changes: list[Change] = []
     for v in rows:
-        reason = skip_reason(v.title, v.kind, eff.filters)
+        reason = skip_reason(v.title, v.kind, eff.filters, v.duration)
         if reason is None:
             rank += 1
         if v.status == VideoStatus.DOWNLOADED or reason == "upcoming":

@@ -13,6 +13,19 @@ from ytarr.services.filters import validate_pattern
 
 _KEY = "app"
 
+# SponsorBlock segment categories that can be marked or cut (yt-dlp's names).
+SPONSORBLOCK_CATEGORIES = (
+    "sponsor",
+    "selfpromo",
+    "interaction",
+    "intro",
+    "outro",
+    "preview",
+    "hook",
+    "filler",
+    "music_offtopic",
+)
+
 
 class AppSettings(BaseModel):
     # Library
@@ -25,6 +38,14 @@ class AppSettings(BaseModel):
     include_lives: bool = False
     title_include: str | None = None
     title_exclude: str | None = None
+    # Length limits in minutes; None means no limit. Shorts are not affected.
+    min_minutes: int | None = Field(None, ge=0, le=6000)
+    max_minutes: int | None = Field(None, ge=0, le=6000)
+    # SponsorBlock: mark segments as chapters, or cut them out of the file.
+    sponsorblock: Literal["off", "mark", "remove"] = "off"
+    sponsorblock_categories: list[str] = Field(
+        default_factory=lambda: ["sponsor", "selfpromo", "interaction"]
+    )
     write_subtitles: bool = False
     subtitle_langs: str = "en"
 
@@ -49,6 +70,18 @@ class AppSettings(BaseModel):
         v = v or None
         validate_pattern(v)
         return v
+
+    @field_validator("min_minutes", "max_minutes")
+    @classmethod
+    def _minutes(cls, v: int | None) -> int | None:
+        return v or None
+
+    @field_validator("sponsorblock_categories")
+    @classmethod
+    def _categories(cls, v: list[str]) -> list[str]:
+        if bad := set(v) - set(SPONSORBLOCK_CATEGORIES):
+            raise ValueError(f"unknown SponsorBlock categories: {', '.join(sorted(bad))}")
+        return [c for c in SPONSORBLOCK_CATEGORIES if c in v]
 
     @field_validator("rate_limit")
     @classmethod

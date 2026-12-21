@@ -39,6 +39,26 @@ class _Progress:
         )
 
 
+def add_sponsorblock(ydl: Any, job: dict[str, Any]) -> None:
+    """Fetch SponsorBlock segments before downloading; ModifyChapters (in build_opts) then marks
+    them as chapters or cuts them out. An unreachable SponsorBlock API never fails a download."""
+    cats = job.get("sponsorblock_categories")
+    if job.get("sponsorblock") not in ("mark", "remove") or not cats:
+        return
+    from yt_dlp.postprocessor import SponsorBlockPP as _Base
+    from yt_dlp.utils import PostProcessingError
+
+    class SponsorBlockPP(_Base):  # the class name is what yt-dlp shows in its messages
+        def run(self, info: dict[str, Any]) -> tuple[list[str], dict[str, Any]]:
+            try:
+                return super().run(info)
+            except PostProcessingError as e:
+                self.report_warning(f"Skipping SponsorBlock: {e}")
+                return [], info
+
+    ydl.add_post_processor(SponsorBlockPP(ydl, categories=cats), when="after_filter")
+
+
 def build_opts(job: dict[str, Any]) -> dict[str, Any]:
     h = int(job.get("max_height") or 1080)
     container = job.get("container") or "mp4"
@@ -68,6 +88,18 @@ def build_opts(job: dict[str, Any]) -> dict[str, Any]:
         from yt_dlp.utils import parse_bytes
 
         opts["ratelimit"] = parse_bytes(job["rate_limit"])
+    if job.get("sponsorblock") == "remove" and job.get("sponsorblock_categories"):
+        # Cut the segments; ModifyChapters must run before FFmpegMetadata writes the chapters.
+        opts["postprocessors"].insert(
+            1,
+            {
+                "key": "ModifyChapters",
+                "remove_sponsor_segments": job["sponsorblock_categories"],
+                "force_keyframes": False,
+            },
+        )
+    elif job.get("sponsorblock") == "mark" and job.get("sponsorblock_categories"):
+        opts["postprocessors"].insert(1, {"key": "ModifyChapters"})
     if job.get("subtitles"):
         langs = [s.strip() for s in str(job.get("subtitle_langs") or "en").split(",") if s.strip()]
         opts |= {"writesubtitles": True, "subtitleslangs": langs, "sleep_interval_subtitles": 3}
@@ -111,6 +143,7 @@ def main() -> int:
             if live in ("is_upcoming", "is_live", "post_live"):
                 emit(type="live", live_status=live, release_timestamp=info.get("release_timestamp"))
                 return 0
+            add_sponsorblock(ydl, job)  # after the first pass, so segments are fetched once
             info = ydl.process_ie_result(info, download=True)
         downloads = info.get("requested_downloads") or []
         filepath = downloads[0].get("filepath") if downloads else None

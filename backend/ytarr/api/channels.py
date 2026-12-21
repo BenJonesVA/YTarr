@@ -61,6 +61,9 @@ OVERRIDES = (
     "include_lives",
     "title_include",
     "title_exclude",
+    "min_minutes",
+    "max_minutes",
+    "sponsorblock",
 )
 
 
@@ -73,6 +76,9 @@ class ChannelPatch(BaseModel):
     include_lives: bool | None = None
     title_include: str | None = None
     title_exclude: str | None = None
+    min_minutes: int | None = Field(None, ge=0, le=6000)
+    max_minutes: int | None = Field(None, ge=0, le=6000)
+    sponsorblock: str | None = Field(None, pattern="^(off|mark|remove)$")
     backfill_mode: BackfillMode | None = None
     backfill_value: str | None = None
     clear: list[str] = Field(default_factory=list, description="override fields to reset")
