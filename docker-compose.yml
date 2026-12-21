@@ -1,7 +1,6 @@
 services:
   ytarr:
     image: ghcr.io/benjonesva/ytarr:latest
-    build: .
     container_name: ytarr
     restart: unless-stopped
     ports:
