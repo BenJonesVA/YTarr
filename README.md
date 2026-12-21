@@ -5,8 +5,9 @@ new uploads, downloads them with [yt-dlp](https://github.com/yt-dlp/yt-dlp), and
 Plex shows each channel as a TV show: the channel avatar is the poster, one season per year, and
 each video is an episode.
 
-> **Status:** Phase 7 (new look, in-app player and custom roles). See [SPEC.md](SPEC.md) and
-> [docs/DESIGN.md](docs/DESIGN.md).
+It also has an in-app player, cleanup rules, recommendations, and sign-in for the people you
+share Plex with. Everything runs in one Docker container, with no YouTube API key needed. Jump to
+[Install](#install-docker).
 
 ![The Overview page: videos you're partway through and new uploads from your channels](docs/screenshots/overview.png)
 
@@ -341,4 +342,9 @@ the files on disk. Each channel's page shows its own numbers, which everyone can
 ## Credits
 
 Design notes borrow lessons from [Youtarr](https://github.com/DialmasterOrg/Youtarr) (ISC); see
-[docs/research/youtarr-lessons.md](docs/research/youtarr-lessons.md).
+[docs/research/youtarr-lessons.md](docs/research/youtarr-lessons.md). How YTarr works and why is in
+[docs/DESIGN.md](docs/DESIGN.md).
+
+## License
+
+[MIT](LICENSE)
