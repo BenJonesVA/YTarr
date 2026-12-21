@@ -8,7 +8,17 @@ from apscheduler.triggers.interval import IntervalTrigger
 from ytarr.db.session import session_scope
 from ytarr.plex import config as plex_config
 from ytarr.plex import sync as plex_sync
-from ytarr.services import backup, cleanup, jobs, notify, poller, recommend, stats, ytdlp_manager
+from ytarr.services import (
+    backup,
+    cleanup,
+    jobs,
+    notify,
+    poller,
+    recommend,
+    release,
+    stats,
+    ytdlp_manager,
+)
 from ytarr.services import settings as settings_svc
 
 RECS_HOURS = 12
@@ -40,6 +50,12 @@ def configure() -> None:
         ytdlp_manager.scheduled_check,
         IntervalTrigger(hours=24, jitter=1800),
         id="ytdlp_update",
+        replace_existing=True,
+    )
+    scheduler.add_job(
+        release.check,
+        IntervalTrigger(hours=24, jitter=1800),
+        id="release_check",
         replace_existing=True,
     )
 
@@ -118,6 +134,9 @@ def start() -> None:
         "date",
         run_date=soon + timedelta(seconds=20),
         id="ytdlp_boot",
+    )
+    scheduler.add_job(
+        release.check, "date", run_date=soon + timedelta(seconds=40), id="release_boot"
     )
     scheduler.add_job(
         poller.full_sync, "date", run_date=soon + timedelta(seconds=60), id="sync_boot"

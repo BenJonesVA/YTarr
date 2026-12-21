@@ -26,6 +26,7 @@ from ytarr.services import (
     library,
     poller,
     recommend,
+    release,
     ytdlp_manager,
 )
 from ytarr.services import health as health_svc
@@ -113,6 +114,7 @@ def system(s: Session = Depends(get_session)) -> dict[str, Any]:
     until = paused_until()
     return {
         "version": __version__,
+        "release": release.state(),
         "ytdlp": ytdlp_manager.state(),
         "media_dir": str(env.media_dir),
         "library_dir": str(library.library_root(app)),
@@ -121,6 +123,11 @@ def system(s: Session = Depends(get_session)) -> dict[str, Any]:
         "throttled_until": until.isoformat() if until else None,
         "queue_paused_reason": queue.paused_reason,
     }
+
+
+@router.post("/system/release/check", dependencies=auth)
+async def release_check() -> dict[str, Any]:
+    return await release.check()
 
 
 @router.post("/system/ytdlp/check", dependencies=auth)

@@ -32,6 +32,7 @@ each video is an episode.
 - Download queue with retries and backoff. When YouTube shows a bot check, YTarr pauses all
   traffic instead of hammering it.
 - yt-dlp updates itself daily (or on demand) without restarting the container
+- Tells you when a new YTarr release is out
 - Optional cookies file for age-restricted or members-only videos
 - Skip videos by title (regex) or length, e.g. leave out multi-hour stream recordings
 - SponsorBlock: mark sponsor, self-promo and other segments as chapters, or cut them out of the
@@ -69,7 +70,7 @@ each video is an episode.
   Plex. Plus an "Up next" list of new, unwatched downloads from the channels you watch most.
 - Notifications to Discord, ntfy, Telegram, email, Gotify, Pushover, Slack and 100+ other
   services (through [Apprise](https://github.com/caronc/apprise)), for new videos, failed
-  downloads, channel requests, cleanups, problems, new users and yt-dlp updates
+  downloads, channel requests, cleanups, problems, new users, yt-dlp updates and new YTarr releases
 - Stats: library size over time, downloads and cleanup per day, the biggest channels and how
   much of each you've watched; per-channel stats (upload rhythm, typical length, uploads per
   month) on each channel's page
@@ -99,7 +100,7 @@ docker compose up -d
 
 Open `http://<server>:8484`. The first visit asks you to create the admin account.
 
-Images are built for amd64 and arm64. `latest` follows `main`; version tags (`v1.2.3`) get their own tags. Nothing is built on your machine; `docker compose pull && docker compose up -d` updates to the newest image. To build from a checkout of this repo instead: `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`.
+Images are built for amd64 and arm64. `latest` follows `main`; each release gets its own tags (`1.2.3` and `1.2`), so you can pin `ghcr.io/benjonesva/ytarr:1.0` to stay on a release line. The System page shows which version and commit you're running and, once a day, asks GitHub whether a newer release is out (turn this off in Settings). Nothing is built on your machine; `docker compose pull && docker compose up -d` updates to the newest image. To build from a checkout of this repo instead: `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`.
 
 ### Volumes
 

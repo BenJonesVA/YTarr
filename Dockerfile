@@ -43,6 +43,10 @@ ENV PATH=/app/.venv/bin:$PATH \
     DENO_DIR=/config/cache/deno \
     HOME=/config/home
 
+# The commit CI built from, shown on the System page. Declared late so it doesn't bust the cache.
+ARG YTARR_COMMIT=""
+ENV YTARR_COMMIT=$YTARR_COMMIT
+
 LABEL org.opencontainers.image.source="https://github.com/BenJonesVA/YTarr" \
       org.opencontainers.image.title="YTarr" \
       org.opencontainers.image.description="Self-hosted YouTube channel subscriptions for Plex"
