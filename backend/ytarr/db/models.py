@@ -61,9 +61,18 @@ class BackfillMode(StrEnum):
     ALL = "all"
 
 
+class SourceKind(StrEnum):
+    CHANNEL = "channel"
+    PLAYLIST = "playlist"  # a followed playlist: its own show, whoever uploaded the videos
+
+
 class Channel(SQLModel, table=True):
-    id: str = Field(primary_key=True, description="UC… channel id")
-    handle: str | None = None
+    """Something YTarr downloads from: a channel, or a playlist (see ``kind``)."""
+
+    id: str = Field(primary_key=True, description="UC… channel id, or a playlist's id")
+    kind: SourceKind = SourceKind.CHANNEL
+    handle: str | None = None  # a playlist's: its owner's @handle
+    owner_name: str | None = None  # a playlist's owner (the channel that made it)
     name: str
     description: str = ""
     folder_name: str = Field(description="Fixed at add time so renames never move files")
@@ -242,12 +251,16 @@ class RequestStatus(StrEnum):
 
 
 class ChannelRequest(SQLModel, table=True):
-    __table_args__ = (UniqueConstraint("user_id", "channel_id"),)
+    """A request for a channel, or for one video when video_id is set ("" for a channel)."""
+
+    __table_args__ = (UniqueConstraint("user_id", "channel_id", "video_id"),)
 
     id: int | None = Field(default=None, primary_key=True)
     user_id: int = Field(foreign_key="user.id", index=True, ondelete="CASCADE")
     channel_id: str
-    name: str
+    video_id: str = ""
+    video_title: str | None = None
+    name: str  # the channel's name
     handle: str | None = None
     avatar_url: str | None = None
     status: RequestStatus = Field(default=RequestStatus.PENDING, index=True)

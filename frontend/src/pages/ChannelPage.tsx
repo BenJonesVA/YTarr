@@ -31,6 +31,8 @@ import {
   IconEye,
   IconEyeOff,
   IconHistory,
+  IconInbox,
+  IconPlaylist,
   IconPin,
   IconPinned,
   IconPinnedOff,
@@ -47,7 +49,17 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
 import { Suspense, lazy, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { api, del, patch, post, type Channel, type Video, type VideoAction } from "../api";
+import {
+  api,
+  del,
+  patch,
+  post,
+  type Channel,
+  type ChannelRequest,
+  type Video,
+  type VideoAction,
+} from "../api";
+import { useRequest } from "../components/RequestChannelModal";
 import { ChannelAvatar } from "../components/ChannelAvatar";
 import { useCan } from "../auth";
 import { ChannelSettingsModal } from "../components/ChannelSettingsModal";
@@ -420,7 +432,10 @@ function DeleteChannel({ channel, onDone }: { channel: Channel; onDone: () => vo
       </Button>
       <Modal opened={opened} onClose={close} title={`Remove ${channel.name}?`}>
         <Stack>
-          <Text size="sm">YTarr stops checking this channel and forgets its video list.</Text>
+          <Text size="sm">
+            YTarr stops checking this {channel.kind === "playlist" ? "playlist" : "channel"} and
+            forgets its video list.
+          </Text>
           <Checkbox
             label={`Also delete the ${bytes(channel.size_bytes)} of downloaded files`}
             checked={withFiles}
@@ -433,7 +448,7 @@ function DeleteChannel({ channel, onDone }: { channel: Channel; onDone: () => vo
               Cancel
             </Button>
             <Button color="red" loading={remove.isPending} onClick={() => remove.mutate()}>
-              Remove channel
+              Remove {channel.kind === "playlist" ? "playlist" : "channel"}
             </Button>
           </Group>
         </Stack>
@@ -459,6 +474,8 @@ const MISSING_BADGE: Partial<Record<Video["status"], string>> = {
   ignored: "Ignored",
 };
 
+const watchUrl = (id: string) => `https://www.youtube.com/watch?v=${id}`;
+
 /** Videos on the channel that aren't on the server, each with a button to fetch it. */
 function NotDownloaded({
   channel: c,
@@ -478,6 +495,14 @@ function NotDownloaded({
   const [more, setMore] = useState(0);
   const shown = page + more;
   const action = useVideoAction();
+  // Without download rights, each video can be requested instead.
+  const request = useRequest();
+  const mine = useQuery({
+    queryKey: ["requests", "list"],
+    queryFn: () => api<ChannelRequest[]>("/api/requests"),
+    enabled: !acts,
+  });
+  const asked = new Set((mine.data ?? []).map((r) => r.video_id).filter(Boolean));
   const missing = useQuery({
     queryKey: ["videos", c.id, "missing", q, shown],
     queryFn: () => {
@@ -504,10 +529,11 @@ function NotDownloaded({
   const items = missing.data?.items ?? [];
   if (missing.isPending || (!total && !q && c.listed_all_at && !manage)) return null;
 
+  const playlist = c.kind === "playlist";
   const listed = c.listing_all
     ? "Looking up older videos on YouTube…"
     : c.listed_all_at
-      ? `Every video on the channel, checked ${ago(c.listed_all_at)}.`
+      ? `Every video ${playlist ? "in the playlist" : "on the channel"}, checked ${ago(c.listed_all_at)}.`
       : c.followed
         ? "Only the channel's newest uploads are listed so far."
         : "Look up the channel's videos to pick more to download.";
@@ -521,7 +547,8 @@ function NotDownloaded({
         </>
       }
       right={
-        manage && (
+        manage &&
+        !playlist && (
           <Button
             variant="default"
             leftSection={<IconHistory size={16} />}
@@ -567,7 +594,26 @@ function NotDownloaded({
                   .filter(Boolean)
                   .join(" · ")}
                 footer={
-                  acts && (
+                  !acts ? (
+                    <Button
+                      variant={asked.has(v.id) || busy ? "default" : "light"}
+                      size="xs"
+                      leftSection={<IconInbox size={14} />}
+                      disabled={asked.has(v.id) || busy}
+                      loading={request.isPending && request.variables?.video === watchUrl(v.id)}
+                      onClick={() =>
+                        request.mutate(
+                          { video: watchUrl(v.id) },
+                          {
+                            onError: (e) =>
+                              notifications.show({ color: "red", message: (e as Error).message }),
+                          },
+                        )
+                      }
+                    >
+                      {busy ? "In the queue" : asked.has(v.id) ? "Requested" : "Request"}
+                    </Button>
+                  ) : (
                     <Button
                       variant={busy ? "default" : "light"}
                       color="coral"
@@ -596,7 +642,7 @@ function NotDownloaded({
             : c.listing_all
               ? "Nothing yet. This fills in as YTarr finds videos."
               : c.listed_all_at
-                ? "You have every video on the channel."
+                ? `You have every video ${playlist ? "in the playlist" : "on the channel"}.`
                 : "You have everything YTarr has found. Use Find older videos to look further back."}
         </Text>
       )}
@@ -666,7 +712,10 @@ export function ChannelPage() {
   const sync = useMutation({
     mutationFn: () => post(`/api/channels/${id}/sync`),
     onSuccess: () =>
-      notifications.show({ message: "Checking the channel for new videos…", color: "blue" }),
+      notifications.show({
+        message: `Checking the ${channel.data?.kind ?? "channel"} for new videos…`,
+        color: "blue",
+      }),
     onError: (e) => notifications.show({ color: "red", message: (e as Error).message }),
   });
 
@@ -701,14 +750,35 @@ export function ChannelPage() {
           <div>
             <Title order={2}>{c.name}</Title>
             <Group gap="xs">
-              <Anchor
-                size="sm"
-                href={`https://www.youtube.com/channel/${c.id}`}
-                target="_blank"
-                rel="noreferrer"
-              >
-                {c.handle ?? c.id}
-              </Anchor>
+              {c.kind === "playlist" ? (
+                <>
+                  <Badge
+                    size="sm"
+                    variant="light"
+                    color="grape"
+                    leftSection={<IconPlaylist size={12} />}
+                  >
+                    Playlist
+                  </Badge>
+                  <Anchor
+                    size="sm"
+                    href={`https://www.youtube.com/playlist?list=${c.id}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {c.owner_name ? `by ${c.owner_name}` : "on YouTube"}
+                  </Anchor>
+                </>
+              ) : (
+                <Anchor
+                  size="sm"
+                  href={`https://www.youtube.com/channel/${c.id}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {c.handle ?? c.id}
+                </Anchor>
+              )}
               <Text size="sm" c="dimmed">
                 · {c.counts.downloaded ?? 0} downloaded · {bytes(c.size_bytes)} ·{" "}
                 {c.followed ? `checked ${ago(c.last_rss_at ?? c.last_sync_at)}` : "not followed"}
@@ -780,7 +850,7 @@ export function ChannelPage() {
       )}
       {c.paused && !c.terminated && (
         <Alert color="gray">
-          Paused: YTarr isn't checking this channel or downloading its queued videos.
+          Paused: YTarr isn't checking this {c.kind} or downloading its queued videos.
         </Alert>
       )}
       {!!library.data?.total && (

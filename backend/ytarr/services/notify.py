@@ -45,7 +45,7 @@ DEFAULT_EVENTS = [Event.FAILED, Event.REQUEST, Event.CLEANUP, Event.HEALTH]
 EVENT_LABELS = {
     Event.DOWNLOAD: "New video downloaded (new uploads, not a channel's back catalog)",
     Event.FAILED: "A download failed for good",
-    Event.REQUEST: "Someone requested a channel",
+    Event.REQUEST: "Someone requested a channel or a video",
     Event.CLEANUP: "Cleanup marked videos as leaving soon or deleted them",
     Event.HEALTH: "A problem appears or clears (disk space, YouTube throttling, yt-dlp, Plex)",
     Event.USERS: "Someone joined YTarr",
@@ -95,7 +95,7 @@ def _group(msgs: list[Message]) -> list[Message]:
         noun = {
             Event.DOWNLOAD: "new videos",
             Event.FAILED: "downloads failed",
-            Event.REQUEST: "new channel requests",
+            Event.REQUEST: "new requests",
             Event.CLEANUP: "cleanup runs",
         }[event]
         lines = [

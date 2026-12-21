@@ -14,7 +14,7 @@ import {
   Title,
 } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
-import { IconFileImport, IconInbox, IconPlus, IconSearch } from "@tabler/icons-react";
+import { IconFileImport, IconInbox, IconPlaylist, IconPlus, IconSearch } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
@@ -39,10 +39,13 @@ const SORTS: Record<string, { label: string; cmp: (a: Channel, b: Channel) => nu
   unwatched: { label: "Most unwatched", cmp: (a, b) => b.unwatched - a.unwatched },
 };
 
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
 const FILTERS: Record<string, { label: string; test: (c: Channel) => boolean }> = {
   all: { label: "All", test: () => true },
   unwatched: { label: "Unwatched", test: (c) => c.unwatched > 0 },
   paused: { label: "Paused", test: (c) => c.paused },
+  playlists: { label: "Playlists", test: (c) => c.kind === "playlist" },
   single: { label: "Single videos", test: (c) => !c.followed },
   error: { label: "Problems", test: (c) => !!c.sync_error || c.terminated },
 };
@@ -92,6 +95,11 @@ function ChannelCard({ channel: c }: { channel: Channel }) {
             </Center>
           )}
           <Group gap={6} pos="absolute" top={8} left={8}>
+            {c.kind === "playlist" && (
+              <Badge color="dark" variant="filled" leftSection={<IconPlaylist size={12} />}>
+                Playlist
+              </Badge>
+            )}
             <StatusBadge c={c} />
           </Group>
           {c.unwatched > 0 && (
@@ -118,9 +126,11 @@ function ChannelCard({ channel: c }: { channel: Channel }) {
             <Text fz={13} c="dimmed" lineClamp={1}>
               {downloaded
                 ? `${downloaded} video${downloaded === 1 ? "" : "s"} · ${bytes(c.size_bytes)}`
-                : c.followed
-                  ? "Waiting for new uploads"
-                  : "Not followed"}
+                : c.kind === "playlist"
+                  ? "Waiting for new additions"
+                  : c.followed
+                    ? "Waiting for new uploads"
+                    : "Not followed"}
             </Text>
             <Text fz={12} c="dimmed">
               {c.last_seen_upload
@@ -155,6 +165,7 @@ export function ChannelsPage() {
     queryFn: () => api<Channel[]>("/api/channels"),
   });
   const all = channels.data ?? [];
+  const playlists = all.filter((c) => c.kind === "playlist").length;
   const needle = search.trim().toLowerCase();
   const list = all
     .filter(
@@ -169,7 +180,8 @@ export function ChannelsPage() {
           <Title order={1}>Channels</Title>
           {all.length > 0 && (
             <Text c="dimmed" mt={4}>
-              {all.length} channel{all.length === 1 ? "" : "s"} ·{" "}
+              {plural(all.length - playlists, "channel")}
+              {playlists > 0 && ` · ${plural(playlists, "playlist")}`} ·{" "}
               {bytes(all.reduce((n, c) => n + c.size_bytes, 0))} on disk
             </Text>
           )}

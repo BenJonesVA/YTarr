@@ -54,6 +54,9 @@ each video is an episode.
 - **Add video** for one-offs: paste a link and YTarr downloads just that video. If you don't have
   its channel, the channel is added without following it, so nothing else downloads until you
   choose **Follow** on its page.
+- Follow a **playlist** (Add channel → **Playlist**): a creator's series, a music playlist, or a
+  mix of creators. It becomes its own show in Plex, named after the playlist, and videos added to
+  it later download too. Videos taken out of it stay on disk.
 - Cleanup rules, Maintainerr-style: build conditions in the UI (age, days since download,
   duration, size, title, Short/livestream, channel, position in channel, channel size, free disk
   space) with nested all/any groups, and preview what a rule picks before saving it. Matched
@@ -63,8 +66,8 @@ each video is an episode.
   watched so rules can use it, keeps a "Leaving soon" collection, and serves Plex the channel
   and video details as a custom metadata provider
 - Users: **Sign in with Plex** for anyone your Plex server is shared with (the owner is an
-  admin). Everyone else gets a **For you** page and can request channels for an admin to approve,
-  Seerr-style, or have them added automatically.
+  admin). Everyone else gets a **For you** page and can request channels, playlists or single
+  videos for an admin to approve, Seerr-style, or have them added automatically.
 - Recommendations: channels you might like, from your YouTube Home feed, subscriptions and
   history (with your own YouTube cookies), your public YouTube playlists, and what you watch in
   Plex. Plus an "Up next" list of new, unwatched downloads from the channels you watch most.
@@ -141,6 +144,12 @@ start it again. A backup from an older YTarr version is upgraded on start.
   can't, and it still sorts by upload date. Numbers are assigned once and never change.
 - The `[youtube-<channel id>]` and `[<video id>]` tags let YTarr and its Plex metadata provider
   match files reliably. Don't rename them.
+- A followed playlist gets its own folder the same way (`Playlist name [youtube-PL…]`), with the
+  playlist's thumbnail as its poster. Its episodes are numbered by upload date too, so reordering
+  the playlist on YouTube never renames files. A video you already have under its channel stays
+  there; one that was only listed under its channel, never downloaded, moves to the playlist.
+- Playlists don't have a usable feed, so YTarr lists each followed playlist whole about every 6
+  hours.
 
 ## Run natively (development, macOS or Linux)
 
@@ -229,8 +238,12 @@ The provider URL contains a secret, because Plex can't log in. **Make a new URL*
   have to have signed in with Plex yourself to turn it on. If YTarr loses its Plex connection the
   password works again, and starting the container with `YTARR_PASSWORD_LOGIN=1` forces it back
   on if you're ever locked out.
-- **Users** see the channel library, their **For you** page and their **Requests**. A request
-  waits for an admin unless the admin turns on **auto-approve** for that person (Users page).
+- **Users** see the channel library, their **For you** page and their **Requests**. They can ask
+  for a whole channel, a playlist, or one video (**Request a video**, or **Request** on a video in
+  a channel's **Not downloaded yet** list). A request waits for an admin unless the admin turns
+  on **auto-approve** for that person (Users page). Approving a playlist asks how much of it to
+  download (an auto-approved one downloads all of it). An approved video downloads on its own;
+  its channel is added unfollowed if YTarr didn't have it.
 - **Custom roles** (Users page, **New role**) give people more without making them admins. Pick
   from: requests added automatically, review requests, manage channels, manage videos, queue and
   activity, cleanup, and stats. The server enforces each one, and the menu shows only what a

@@ -376,6 +376,109 @@ def test_auto_approve(people: tuple[TestClient, TestClient], two_channels: None)
         assert not s.exec(select(Recommendation)).all()
 
 
+def test_video_requests(
+    people: tuple[TestClient, TestClient], two_channels: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from ytarr.services.queue import queue
+
+    async def video_info(op: str, **kw: Any) -> Any:
+        assert op == "video_info"
+        vid = kw["url"].rsplit("=", 1)[1]
+        return {
+            "id": vid,
+            "title": f"Video {vid}",
+            "channel_id": CID,
+            "channel": "Blender",
+            "timestamp": 1_700_000_000,
+            "live_status": "is_live" if vid == "liveliveliv" else "not_live",
+        }
+
+    monkeypatch.setattr("ytarr.services.single.run_op", video_info)
+    monkeypatch.setattr(queue, "wake", lambda: None)
+    admin, friend = people
+    fid = friend.get("/api/auth/me").json()["id"]
+
+    # A plain user can't add videos, but can ask for one.
+    assert (
+        friend.post("/api/videos", json={"url": "https://youtu.be/aaaaaaaaaaa"}).status_code == 403
+    )
+    r = friend.post("/api/requests", json={"video": "https://youtu.be/aaaaaaaaaaa", "note": "pls"})
+    assert r.status_code == 201, r.text
+    req = r.json()
+    assert req["status"] == "pending" and req["video_id"] == "aaaaaaaaaaa"
+    assert req["video_title"] == "Video aaaaaaaaaaa" and req["name"] == "Blender"
+    with session_scope() as s:
+        assert s.get(Video, "aaaaaaaaaaa") is None  # nothing downloads until it's approved
+    again = friend.post("/api/requests", json={"video": "https://youtu.be/aaaaaaaaaaa"})
+    assert again.status_code == 409
+    # A request for the channel is separate from one for its video.
+    r = friend.post("/api/requests", json={"channel": "@BlenderOfficial"})
+    assert r.status_code == 201 and r.json()["video_id"] is None
+    friend.delete(f"/api/requests/{r.json()['id']}")
+    assert friend.post("/api/requests", json={}).status_code == 422
+    bad = friend.post("/api/requests", json={"video": "https://www.youtube.com/@BlenderOfficial"})
+    assert bad.status_code == 422
+    live = friend.post("/api/requests", json={"video": "https://youtu.be/liveliveliv"})
+    assert live.status_code == 409 and "still live" in live.json()["detail"]
+
+    # Approving queues it at the front; the channel comes in unfollowed.
+    r = admin.post(f"/api/requests/{req['id']}/approve")
+    assert r.status_code == 200 and r.json()["status"] == "approved", r.text
+    with session_scope() as s:
+        v = s.get(Video, "aaaaaaaaaaa")
+        assert v is not None and v.status == VideoStatus.QUEUED and v.priority == 10
+        ch = s.get(Channel, CID)
+        assert ch is not None and not ch.followed
+
+    # Someone else asking for a video that's already on its way: marked added.
+    r = admin.post("/api/requests", json={"video": "https://youtu.be/aaaaaaaaaaa"})
+    assert r.json()["status"] == "added"
+
+    # Auto-approve skips review; the request settles at once.
+    admin.patch(f"/api/users/{fid}", json={"auto_approve": True})
+    r = friend.post("/api/requests", json={"video": "https://youtu.be/bbbbbbbbbbb"})
+    assert r.status_code == 201 and r.json()["status"] == "approved", r.text
+    assert r.json()["decided_by"] == "auto" and r.json()["avatar_url"] == "https://yt3/x.jpg"
+    with session_scope() as s:
+        v = s.get(Video, "bbbbbbbbbbb")
+        assert v is not None and v.status == VideoStatus.QUEUED
+        assert len(s.exec(select(ChannelRequest)).all()) == 3
+
+
+def test_playlist_requests(
+    people: tuple[TestClient, TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pid = "PLAbCdEfGhIjKlMnOp"
+
+    async def fake(op: str, **kw: Any) -> Any:
+        assert op == "playlist" and kw["playlist_id"] == pid
+        return {
+            "id": pid,
+            "name": "Builds",
+            "owner_name": "Blender",
+            "thumb": "t.jpg",
+            "entries": [],
+        }
+
+    monkeypatch.setattr("ytarr.services.channels.run_op", fake)
+    monkeypatch.setattr("ytarr.api.requests.spawn", lambda coro: coro.close())
+    admin, friend = people
+    url = f"https://www.youtube.com/playlist?list={pid}"
+    r = friend.post("/api/requests", json={"playlist": url})
+    assert r.status_code == 201, r.text
+    req = r.json()
+    assert req["kind"] == "playlist" and req["name"] == "Builds" and req["status"] == "pending"
+    assert friend.post("/api/requests", json={"playlist": pid}).status_code == 409
+    both = friend.post("/api/requests", json={"playlist": pid, "channel": "@x"})
+    assert both.status_code == 422
+    r = admin.post(f"/api/requests/{req['id']}/approve", json={"backfill_mode": "all"})
+    assert r.status_code == 200 and r.json()["status"] == "approved", r.text
+    with session_scope() as s:
+        pl = s.get(Channel, pid)
+        assert pl is not None and pl.kind == "playlist" and pl.backfill_mode == "all"
+    assert admin.post("/api/requests", json={"playlist": url}).json()["status"] == "added"
+
+
 def test_custom_roles(people: tuple[TestClient, TestClient], two_channels: None) -> None:
     admin, friend = people
     fid = friend.get("/api/auth/me").json()["id"]

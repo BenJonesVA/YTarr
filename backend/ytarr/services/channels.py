@@ -1,4 +1,7 @@
-"""Adding channels, syncing their video lists, and deciding what gets downloaded."""
+"""Adding channels and playlists, syncing their video lists, and deciding what gets downloaded.
+
+A followed playlist is a Channel row with kind PLAYLIST: its own folder and Plex show, synced
+by listing the playlist instead of a channel's tabs."""
 
 from __future__ import annotations
 
@@ -10,7 +13,15 @@ from typing import Any
 from sqlalchemy import func
 from sqlmodel import Session, select
 
-from ytarr.db.models import BackfillMode, Channel, Video, VideoKind, VideoStatus, utcnow
+from ytarr.db.models import (
+    BackfillMode,
+    Channel,
+    SourceKind,
+    Video,
+    VideoKind,
+    VideoStatus,
+    utcnow,
+)
 from ytarr.db.session import session_scope
 from ytarr.logs import get_logger
 from ytarr.services import activity, library, naming
@@ -19,8 +30,10 @@ from ytarr.services.filters import FilterSettings, skip_reason
 from ytarr.services.settings import AppSettings
 from ytarr.services.youtube_urls import (
     is_channel_id,
+    is_playlist_id,
     is_video_id,
     parse_channel_input,
+    parse_playlist_input,
 )
 from ytarr.services.ytdlp import YtdlpError, run_op
 
@@ -31,7 +44,8 @@ _sync_locks: dict[str, asyncio.Lock] = {}
 
 class ChannelExists(Exception):
     def __init__(self, channel: Channel):
-        super().__init__(f"Already subscribed to {channel.name}")
+        what = "following" if channel.kind == SourceKind.PLAYLIST else "subscribed to"
+        super().__init__(f"Already {what} {channel.name}")
         self.channel = channel
 
 
@@ -101,6 +115,42 @@ async def add_channel(
     return ch
 
 
+async def resolve_playlist(raw: str) -> dict[str, Any]:
+    """A playlist's details (not its videos) from a link or id."""
+    pid = parse_playlist_input(raw)
+    meta = await run_op("playlist", playlist_id=pid, limit=0, timeout=120)
+    if not is_playlist_id(meta.get("id") or "") or not meta.get("name"):
+        raise YtdlpError("yt-dlp did not return a playlist for that link")
+    return meta
+
+
+async def add_playlist(
+    raw: str, backfill_mode: BackfillMode = BackfillMode.NONE, backfill_value: str | None = None
+) -> Channel:
+    meta = await resolve_playlist(raw)
+    with session_scope() as s:
+        if existing := s.get(Channel, meta["id"]):
+            raise ChannelExists(existing)
+        app = settings_svc.load_settings(s)
+        ch = Channel(
+            id=meta["id"],
+            kind=SourceKind.PLAYLIST,
+            name=meta["name"],
+            handle=meta.get("handle"),
+            owner_name=meta.get("owner_name"),
+            description=meta.get("description") or "",
+            folder_name=naming.channel_folder(meta["name"], meta["id"]),
+            avatar_url=meta.get("thumb"),
+            backfill_mode=backfill_mode,
+            backfill_value=backfill_value,
+            last_meta_at=utcnow(),
+        )
+        s.add(ch)
+        activity.record(s, "channel", f"Following the playlist {ch.name}", channel_id=ch.id)
+    await save_channel_images(ch, app)
+    return ch
+
+
 async def save_channel_images(ch: Channel, app: AppSettings) -> None:
     d = library.channel_dir(ch, app)
     # "=s0" asks for the original size; cap avatars at a sane poster size.
@@ -116,13 +166,18 @@ async def save_channel_images(ch: Channel, app: AppSettings) -> None:
 
 
 async def refresh_metadata(channel_id: str) -> None:
-    meta = await run_op(
-        "channel_info", url=f"https://www.youtube.com/channel/{channel_id}", timeout=120
-    )
+    if is_playlist_id(channel_id):
+        meta = await run_op("playlist", playlist_id=channel_id, limit=0, timeout=120)
+        meta["avatar_url"] = meta.get("thumb")
+    else:
+        meta = await run_op(
+            "channel_info", url=f"https://www.youtube.com/channel/{channel_id}", timeout=120
+        )
     with session_scope() as s:
         ch = s.get(Channel, channel_id)
         if not ch:
             return
+        ch.owner_name = meta.get("owner_name") or ch.owner_name
         ch.name = meta.get("name") or ch.name
         ch.handle = meta.get("handle") or ch.handle
         ch.description = meta.get("description") or ch.description
@@ -184,6 +239,20 @@ async def sync_channel(
                 return 0
             initial = not ch.initial_sync_done
             followed = ch.followed
+            playlist = ch.kind == SourceKind.PLAYLIST
+        if playlist:
+            # Playlists aren't newest-first, so they are always listed whole.
+            entries = await _list_playlist(channel_id)
+            if entries is None:
+                return 0
+            with session_scope() as s:
+                if rescan and not initial:
+                    ingest(s, channel_id, entries, initial=False, defer_backfill=True)
+                    s.flush()
+                    queued = apply_changes(s, channel_id)
+                else:
+                    queued = ingest(s, channel_id, entries, initial=initial)
+                return _synced(s, channel_id, queued, listed_all=True)
         if not followed:  # only listed, for picking videos by hand
             limit = None if catalog else 50
         elif catalog and not initial:
@@ -218,20 +287,34 @@ async def sync_channel(
                 queued = apply_changes(s, channel_id)
             else:
                 queued = ingest(s, channel_id, entries, initial=initial)
-            ch = s.get(Channel, channel_id)
-            assert ch is not None
-            # An unfollowed channel's first real sync waits until someone follows it.
-            ch.initial_sync_done = ch.initial_sync_done or followed
-            ch.last_sync_at = utcnow()
-            if limit is None:
-                ch.listed_all_at = ch.last_sync_at
-            ch.sync_error = None
-            s.add(ch)
-            if queued:
-                activity.record(
-                    s, "sync", f"{ch.name}: {queued} new video(s) queued", channel_id=ch.id
-                )
-        return queued
+            return _synced(s, channel_id, queued, listed_all=limit is None)
+
+
+def _synced(s: Session, channel_id: str, queued: int, *, listed_all: bool) -> int:
+    ch = s.get(Channel, channel_id)
+    assert ch is not None
+    # An unfollowed channel's first real sync waits until someone follows it.
+    ch.initial_sync_done = ch.initial_sync_done or ch.followed
+    ch.last_sync_at = utcnow()
+    if listed_all:
+        ch.listed_all_at = ch.last_sync_at
+    ch.sync_error = None
+    s.add(ch)
+    if queued:
+        activity.record(s, "sync", f"{ch.name}: {queued} new video(s) queued", channel_id=ch.id)
+    return queued
+
+
+async def _list_playlist(playlist_id: str) -> list[tuple[str, dict[str, Any]]] | None:
+    """Every video in the playlist, or None if the playlist is gone (it is then paused)."""
+    try:
+        res = await run_op("playlist", playlist_id=playlist_id, limit=None, timeout=1800)
+    except YtdlpError as e:
+        if "does not exist" in str(e) or "playlist is private" in str(e).lower():
+            _mark_terminated(playlist_id, str(e))
+            return None
+        raise
+    return [("videos", e) for e in res["entries"] if is_video_id(e.get("id", ""))]
 
 
 def _ingest_catalog(s: Session, channel_id: str, entries: list[tuple[str, dict[str, Any]]]) -> int:
@@ -281,7 +364,7 @@ def _mark_terminated(channel_id: str, err: str) -> None:
             activity.record(
                 s,
                 "channel",
-                f"{ch.name} no longer exists on YouTube; paused it",
+                f"{ch.name} is gone from YouTube (or private now); paused it",
                 level="warning",
                 channel_id=ch.id,
             )
@@ -315,12 +398,17 @@ def ingest(
     }
     new_candidates: list[Video] = []
     queued = 0
+    playlist = ch.kind == SourceKind.PLAYLIST
     for vid, (tab, e) in seen.items():
         kind = _entry_kind(tab, e)
         v = existing.get(vid)
+        if v is not None and v.channel_id != channel_id:
+            if not (playlist and _claimable(v)):
+                continue  # it lives under another channel or playlist already
+            s.delete(v)  # only listed under its channel: the playlist takes it over
+            s.flush()
+            v = None
         if v is not None:
-            if v.channel_id != channel_id:
-                continue
             v.title = e.get("title") or v.title
             v.duration = e.get("duration") or v.duration
             if (
@@ -361,6 +449,17 @@ def ingest(
     if initial:
         queued += _apply_backfill(ch, new_candidates)
     return queued
+
+
+def _claimable(v: Video) -> bool:
+    """A video a playlist may take from the channel it was listed under: never fetched, and not
+    something a person decided about."""
+    return (
+        v.status in (VideoStatus.SKIPPED, VideoStatus.DISCOVERED)
+        and v.priority == 0
+        and not v.files
+        and v.file_path is None
+    )
 
 
 def _apply_backfill(ch: Channel, candidates: list[Video]) -> int:

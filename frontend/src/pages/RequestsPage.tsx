@@ -1,5 +1,6 @@
 import {
   ActionIcon,
+  Alert,
   Anchor,
   Avatar,
   Badge,
@@ -7,7 +8,9 @@ import {
   Card,
   Center,
   Group,
+  Image,
   Loader,
+  Modal,
   SegmentedControl,
   Stack,
   Table,
@@ -17,14 +20,21 @@ import {
 } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import { notifications } from "@mantine/notifications";
-import { IconCheck, IconInbox, IconTrash, IconX } from "@tabler/icons-react";
+import { IconCheck, IconInbox, IconTrash, IconVideoPlus, IconX } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
 import { useState } from "react";
 import { Link } from "react-router";
 import { api, del, post, type ChannelRequest, type RequestStatus } from "../api";
 import { useCan } from "../auth";
-import { RequestChannelModal } from "../components/RequestChannelModal";
+import { BackfillPicker, backfillValue, type Backfill } from "../components/BackfillPicker";
+import {
+  RequestChannelModal,
+  requestLabel,
+  type RequestKind,
+} from "../components/RequestChannelModal";
+
+const NOWRAP = { whiteSpace: "nowrap" } as const;
 
 const STATUS: Record<RequestStatus, { label: string; color: string }> = {
   pending: { label: "Waiting", color: "blue" },
@@ -38,12 +48,31 @@ function Row({ r, admin }: { r: ChannelRequest; admin: boolean }) {
   const done = () => {
     qc.invalidateQueries({ queryKey: ["requests"] });
     qc.invalidateQueries({ queryKey: ["channels"] });
+    if (r.video_id) {
+      for (const key of ["videos", "queue", "overview"]) qc.invalidateQueries({ queryKey: [key] });
+    }
   };
   const onError = (e: Error) => notifications.show({ color: "red", message: e.message });
+  // Approving a playlist asks how much of it to fetch; the whole playlist unless changed.
+  const [asking, ask] = useDisclosure(false);
+  const [backfill, setBackfill] = useState<Backfill>({ mode: "all", count: 5, since: "" });
   const approve = useMutation({
-    mutationFn: () => post(`/api/requests/${r.id}/approve`),
+    mutationFn: (b?: Backfill) =>
+      post(
+        `/api/requests/${r.id}/approve`,
+        b ? { backfill_mode: b.mode, backfill_value: backfillValue(b) } : undefined,
+      ),
     onSuccess: () => {
-      notifications.show({ color: "teal", message: `Added ${r.name}` });
+      ask.close();
+      notifications.show({
+        color: "teal",
+        message:
+          r.kind === "video"
+            ? `Queued “${requestLabel(r)}”`
+            : r.kind === "playlist"
+              ? `Following ${r.name}`
+              : `Added ${r.name}`,
+      });
       done();
     },
     onError,
@@ -65,17 +94,53 @@ function Row({ r, admin }: { r: ChannelRequest; admin: boolean }) {
     <Table.Tr>
       <Table.Td>
         <Group gap="sm" wrap="nowrap">
-          <Avatar src={r.avatar_url} size={36} radius={36} alt="">
-            {r.name.slice(0, 1)}
-          </Avatar>
+          {r.video_id ? (
+            <Image
+              src={`https://i.ytimg.com/vi/${r.video_id}/mqdefault.jpg`}
+              w={64}
+              h={36}
+              radius="sm"
+              alt=""
+              style={{ flex: "none" }}
+            />
+          ) : r.kind === "playlist" ? (
+            <Image
+              src={r.avatar_url}
+              w={64}
+              h={36}
+              radius="sm"
+              alt=""
+              style={{ flex: "none" }}
+              fallbackSrc="data:image/gif;base64,R0lGODlhAQABAAAAACw="
+            />
+          ) : (
+            <Avatar src={r.avatar_url} size={36} radius={36} alt="">
+              {r.name.slice(0, 1)}
+            </Avatar>
+          )}
           <div>
-            {inYtarr ? (
+            {r.video_id ? (
+              <Anchor
+                href={`https://www.youtube.com/watch?v=${r.video_id}`}
+                target="_blank"
+                rel="noreferrer"
+                fw={500}
+                size="sm"
+                lineClamp={2}
+              >
+                {requestLabel(r)}
+              </Anchor>
+            ) : inYtarr ? (
               <Anchor component={Link} to={`/channels/${r.channel_id}`} fw={500} size="sm">
                 {r.name}
               </Anchor>
             ) : (
               <Anchor
-                href={`https://www.youtube.com/channel/${r.channel_id}`}
+                href={
+                  r.kind === "playlist"
+                    ? `https://www.youtube.com/playlist?list=${r.channel_id}`
+                    : `https://www.youtube.com/channel/${r.channel_id}`
+                }
                 target="_blank"
                 rel="noreferrer"
                 fw={500}
@@ -83,6 +148,28 @@ function Row({ r, admin }: { r: ChannelRequest; admin: boolean }) {
               >
                 {r.name}
               </Anchor>
+            )}
+            {r.kind === "playlist" && (
+              <Text size="xs" c="dimmed">
+                Playlist
+              </Text>
+            )}
+            {r.video_id && (
+              <Text size="xs" c="dimmed">
+                Video
+                {r.name && (
+                  <>
+                    {" from "}
+                    {inYtarr ? (
+                      <Anchor component={Link} to={`/channels/${r.channel_id}`} inherit>
+                        {r.name}
+                      </Anchor>
+                    ) : (
+                      r.name
+                    )}
+                  </>
+                )}
+              </Text>
             )}
             {r.note && (
               <Text size="xs" c="dimmed" lineClamp={2}>
@@ -92,13 +179,13 @@ function Row({ r, admin }: { r: ChannelRequest; admin: boolean }) {
           </div>
         </Group>
       </Table.Td>
-      {admin && <Table.Td>{r.user}</Table.Td>}
-      <Table.Td>
+      {admin && <Table.Td style={NOWRAP}>{r.user}</Table.Td>}
+      <Table.Td style={NOWRAP}>
         <Text size="sm" c="dimmed">
           {dayjs(r.created_at).fromNow()}
         </Text>
       </Table.Td>
-      <Table.Td>
+      <Table.Td style={NOWRAP}>
         <Badge color={s.color} variant="light">
           {s.label}
         </Badge>
@@ -115,11 +202,25 @@ function Row({ r, admin }: { r: ChannelRequest; admin: boolean }) {
               <Button
                 size="xs"
                 leftSection={<IconCheck size={14} />}
-                loading={approve.isPending}
-                onClick={() => approve.mutate()}
+                loading={approve.isPending && !asking}
+                onClick={() => (r.kind === "playlist" ? ask.open() : approve.mutate(undefined))}
               >
                 Approve
               </Button>
+              <Modal opened={asking} onClose={ask.close} title={`Follow ${r.name}?`}>
+                <Stack>
+                  <BackfillPicker value={backfill} onChange={setBackfill} playlist />
+                  {approve.error && <Alert color="red">{approve.error.message}</Alert>}
+                  <Group justify="flex-end">
+                    <Button variant="default" onClick={ask.close}>
+                      Cancel
+                    </Button>
+                    <Button loading={approve.isPending} onClick={() => approve.mutate(backfill)}>
+                      Approve
+                    </Button>
+                  </Group>
+                </Stack>
+              </Modal>
               <Button
                 size="xs"
                 variant="default"
@@ -154,6 +255,11 @@ export function RequestsPage() {
   const admin = useCan("requests");
   const autoAdded = useCan("auto_approve");
   const [opened, { open, close }] = useDisclosure(false);
+  const [kind, setKind] = useState<RequestKind>("channel");
+  const ask = (k: RequestKind) => {
+    setKind(k);
+    open();
+  };
   const [show, setShow] = useState<string>("pending");
   const requests = useQuery({
     queryKey: ["requests", "list"],
@@ -170,15 +276,24 @@ export function RequestsPage() {
           <Title order={2}>Requests</Title>
           <Text size="sm" c="dimmed">
             {admin
-              ? "Channels people asked for. Approving one adds it to YTarr."
+              ? "Channels, playlists and videos people asked for. Approving one adds it to YTarr."
               : autoAdded
-                ? "Channels you asked for. They're added straight away."
-                : "Channels you asked for. An admin adds them."}
+                ? "Channels, playlists and videos you asked for. They're added straight away."
+                : "Channels, playlists and videos you asked for. An admin adds them."}
           </Text>
         </div>
-        <Button leftSection={<IconInbox size={18} />} onClick={open}>
-          Request a channel
-        </Button>
+        <Group gap="xs">
+          <Button
+            variant="default"
+            leftSection={<IconVideoPlus size={18} />}
+            onClick={() => ask("video")}
+          >
+            Request a video
+          </Button>
+          <Button leftSection={<IconInbox size={18} />} onClick={() => ask("channel")}>
+            Request a channel
+          </Button>
+        </Group>
       </Group>
       <SegmentedControl
         w="fit-content"
@@ -209,10 +324,10 @@ export function RequestsPage() {
           <Table verticalSpacing="sm">
             <Table.Thead>
               <Table.Tr>
-                <Table.Th>Channel</Table.Th>
-                {admin && <Table.Th>Asked by</Table.Th>}
-                <Table.Th>When</Table.Th>
-                <Table.Th>Status</Table.Th>
+                <Table.Th>Request</Table.Th>
+                {admin && <Table.Th style={NOWRAP}>Asked by</Table.Th>}
+                <Table.Th style={NOWRAP}>When</Table.Th>
+                <Table.Th style={NOWRAP}>Status</Table.Th>
                 <Table.Th />
               </Table.Tr>
             </Table.Thead>
@@ -224,7 +339,7 @@ export function RequestsPage() {
           </Table>
         </Table.ScrollContainer>
       )}
-      <RequestChannelModal opened={opened} onClose={close} />
+      <RequestChannelModal opened={opened} onClose={close} kind={kind} />
     </Stack>
   );
 }

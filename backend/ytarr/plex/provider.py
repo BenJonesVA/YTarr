@@ -33,7 +33,7 @@ IDENTIFIER = "tv.plex.agents.custom.ytarr"
 PREFIX = "/plex-provider"
 DEFAULT_PAGE = 20
 
-_CHANNEL_IN_PATH = re.compile(r"\[youtube-(UC[A-Za-z0-9_-]+)\]")
+_CHANNEL_IN_PATH = re.compile(r"\[youtube-((?:UC|PL|EC|OLAK5uy_)[A-Za-z0-9_-]+)\]")
 _VIDEO_IN_PATH = re.compile(r"\[([A-Za-z0-9_-]{11})\]\.[A-Za-z0-9]+$")
 _SEASON_KEY = re.compile(r"^s-(\d{1,4})-(.+)$")
 

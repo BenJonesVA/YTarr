@@ -9,7 +9,7 @@ from datetime import timedelta
 import httpx
 from sqlmodel import select
 
-from ytarr.db.models import Channel, Video, utcnow
+from ytarr.db.models import Channel, SourceKind, Video, utcnow
 from ytarr.db.session import session_scope
 from ytarr.logs import get_logger
 from ytarr.services import channels as channel_svc
@@ -22,6 +22,9 @@ from ytarr.services.ytdlp import Throttled, YtdlpError
 log = get_logger(__name__)
 _running: set[str] = set()
 META_REFRESH = timedelta(days=7)
+# Playlists have no usable feed (it shows the first 15 entries, not the newest), so the RSS round
+# lists a playlist whole when it hasn't been for this long.
+PLAYLIST_EVERY = timedelta(hours=6)
 
 
 def _active_channels(synced_only: bool = True) -> list[Channel]:
@@ -46,6 +49,20 @@ async def _poll_rss(run: jobs.Run) -> None:
     try:
         async with httpx.AsyncClient(headers={"User-Agent": "Mozilla/5.0"}) as client:
             for ch in _active_channels():
+                if ch.kind == SourceKind.PLAYLIST:
+                    if ch.last_sync_at and utcnow() - ch.last_sync_at < PLAYLIST_EVERY:
+                        continue
+                    try:
+                        found += await channel_svc.sync_channel(ch.id)
+                        checked += 1
+                    except Throttled:
+                        log.warning("throttled; stopping RSS round")
+                        run.summary = "Stopped early: YouTube is throttling"
+                        return
+                    except YtdlpError as e:
+                        log.warning("playlist sync failed", channel_id=ch.id, error=str(e))
+                    await asyncio.sleep(random.uniform(0.5, 2.0))
+                    continue
                 try:
                     entries = await fetch_feed(client, ch.id)
                 except FeedUnavailable as e:
