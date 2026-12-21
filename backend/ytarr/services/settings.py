@@ -43,6 +43,10 @@ class AppSettings(BaseModel):
     # yt-dlp
     ytdlp_auto_update: bool = True
 
+    # Database backups in /config/backups
+    backup_enabled: bool = True  # nightly
+    backup_keep: int = Field(7, ge=1, le=90)
+
     @field_validator("title_include", "title_exclude")
     @classmethod
     def _regex(cls, v: str | None) -> str | None:

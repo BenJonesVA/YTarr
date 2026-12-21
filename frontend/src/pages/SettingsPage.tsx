@@ -248,6 +248,22 @@ export function SettingsPage() {
           checked={form.ytdlp_auto_update}
           onChange={(e) => set("ytdlp_auto_update", e.currentTarget.checked)}
         />
+        <Group align="flex-end">
+          <Switch
+            label="Back up the database every night"
+            description="Zipped copies go to the backups folder in your config volume"
+            checked={form.backup_enabled}
+            onChange={(e) => set("backup_enabled", e.currentTarget.checked)}
+          />
+          <NumberInput
+            label="Backups to keep"
+            min={1}
+            max={90}
+            w={140}
+            value={form.backup_keep}
+            onChange={num("backup_keep")}
+          />
+        </Group>
       </Section>
 
       <Section title="Library">

@@ -212,6 +212,7 @@ def test_system_health_jobs_and_activity_filters(client: TestClient) -> None:
         "cleanup",
         "plex_sync",
         "recommendations",
+        "backup",
     }
     assert client.post("/api/system/jobs/nope/run").status_code == 404
     with session_scope() as s:
@@ -355,3 +356,42 @@ def test_unfollowed_listing_queues_nothing(
             assert v is not None and v.status == VideoStatus.SKIPPED
         ch = s.get(Channel, CID)
         assert ch is not None and not ch.initial_sync_done and ch.listed_all_at is not None
+
+
+def test_backups_are_consistent_zips_pruned_and_admin_only(
+    client: TestClient, env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+    import io
+    import sqlite3
+    import zipfile
+    from datetime import timedelta
+
+    from ytarr.services import backup
+
+    _login(client)
+    assert client.put("/api/settings", json={"backup_keep": 2}).status_code == 200
+    assert client.get("/api/system/backups").json()["items"] == []
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    for i in range(3):
+        monkeypatch.setattr(backup, "_now", lambda i=i: start + timedelta(days=i))
+        asyncio.run(backup.run_backup())
+    items = client.get("/api/system/backups").json()["items"]
+    assert [b["name"] for b in items] == ["ytarr-20260103-000000.zip", "ytarr-20260102-000000.zip"]
+    r = client.get("/api/system/backups/ytarr-20260103-000000.zip")
+    assert r.status_code == 200 and r.headers["content-type"] == "application/zip"
+    with zipfile.ZipFile(io.BytesIO(r.content)) as z:
+        assert z.namelist() == ["ytarr.db"]
+        (env.config_dir / "restored.db").write_bytes(z.read("ytarr.db"))
+    con = sqlite3.connect(env.config_dir / "restored.db")
+    assert con.execute("select username from user").fetchall() == [("admin",)]
+    con.close()
+    assert not list(backup.backup_dir().glob(".*part"))
+    # The nightly job skips when a backup is recent (file times are real, so "now" is too).
+    monkeypatch.setattr(backup, "_now", lambda: datetime.now(UTC))
+    asyncio.run(backup.scheduled_run())
+    assert client.get("/api/system/backups").json()["items"] == items
+    assert client.get("/api/system/backups/secret.key").status_code == 404
+    assert client.get("/api/system/backups/..%2Fytarr.db").status_code == 404
+    client.post("/api/auth/logout")
+    assert client.get("/api/system/backups").status_code == 401

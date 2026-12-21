@@ -169,6 +169,8 @@ export interface Settings {
   sleep_requests_seconds: number;
   rate_limit: string | null;
   ytdlp_auto_update: boolean;
+  backup_enabled: boolean;
+  backup_keep: number;
   cleanup_interval_hours: number;
   cookies_present: boolean;
   cookies_expire_at: string | null;
@@ -265,6 +267,12 @@ export interface HealthCheck {
   source: string;
   message: string;
   link: string | null;
+}
+
+export interface BackupList {
+  dir: string;
+  running: boolean;
+  items: { name: string; size_bytes: number; created_at: string }[];
 }
 
 export interface JobInfo {

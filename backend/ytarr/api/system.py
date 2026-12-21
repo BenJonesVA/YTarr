@@ -6,6 +6,7 @@ import shutil
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import ValidationError
 from sqlmodel import Session
 
@@ -18,6 +19,7 @@ from ytarr.permissions import Perm
 from ytarr.plex import sync as plex_sync
 from ytarr.services import (
     activity,
+    backup,
     cleanup,
     cookies,
     jobs,
@@ -169,6 +171,7 @@ _RUNNERS = {
     "cleanup": cleanup.scheduled_run,
     "plex_sync": plex_sync.scheduled_sync,
     "recommendations": recommend.scheduled_refresh,
+    "backup": backup.run_backup,
 }
 
 
@@ -192,3 +195,32 @@ async def run_job(
     spawn(_RUNNERS[job_id]())
     await asyncio.sleep(0.05)
     return {"ok": True}
+
+
+# ---- database backups (admin only: they hold every user's account and the Plex token) ----
+
+
+@router.get("/system/backups", dependencies=auth)
+def list_backups() -> dict[str, Any]:
+    return {
+        "dir": str(backup.backup_dir()),
+        "running": "backup" in jobs.running,
+        "items": backup.listing(),
+    }
+
+
+@router.post("/system/backups", dependencies=auth, status_code=202)
+async def create_backup() -> dict[str, bool]:
+    if "backup" in jobs.running:
+        raise HTTPException(409, "A backup is already running")
+    spawn(backup.run_backup())
+    await asyncio.sleep(0.05)
+    return {"ok": True}
+
+
+@router.get("/system/backups/{name}", dependencies=auth)
+def download_backup(name: str) -> FileResponse:
+    path = backup.path_of(name)
+    if path is None:
+        raise HTTPException(404, "No such backup")
+    return FileResponse(path, media_type="application/zip", filename=name)
