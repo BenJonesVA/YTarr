@@ -9,6 +9,19 @@ RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY frontend/ ./
 RUN npm run build
 
+# ---- PO token server (bgutil) ----
+# Its npm dependencies, built for the target platform (canvas ships native binaries). Deno in the
+# runtime image runs it. The version must match bgutil-ytdlp-pot-provider in pyproject.toml.
+FROM node:24-bookworm-slim AS potserver
+ARG BGUTIL_VERSION=2.0.2
+ADD https://github.com/Brainicism/bgutil-ytdlp-pot-provider/archive/refs/tags/${BGUTIL_VERSION}.tar.gz /tmp/bgutil.tar.gz
+RUN mkdir /pot \
+ && tar -xzf /tmp/bgutil.tar.gz -C /tmp \
+ && cd /tmp/bgutil-ytdlp-pot-provider-${BGUTIL_VERSION}/server \
+ && cp -r package.json package-lock.json deno.json deno.lock tsconfig.json src types /pot/ \
+ && cd /pot \
+ && npm ci --omit=dev --no-audit --no-fund
+
 # ---- Runtime ----
 FROM python:3.13-slim-bookworm
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
@@ -29,6 +42,10 @@ RUN uv sync --frozen --no-build --no-dev --no-install-project
 COPY backend/ ./
 RUN uv sync --frozen --no-build --no-dev --no-editable
 COPY --from=frontend /src/dist /app/static
+# The PO token server, with its Deno dependency cache baked in (read-only at runtime).
+COPY --from=potserver /pot /opt/bgutil-pot
+RUN DENO_DIR=/opt/bgutil-pot/.cache/deno DENO_NO_UPDATE_CHECK=1 \
+    deno cache --frozen /opt/bgutil-pot/src/main.ts
 # The browser extension, offered for download on each person's Profile page.
 COPY extension/ /tmp/extension/
 RUN cd /tmp/extension \
@@ -39,6 +56,7 @@ ENV PATH=/app/.venv/bin:$PATH \
     YTARR_CONFIG_DIR=/config \
     YTARR_MEDIA_DIR=/media \
     YTARR_STATIC_DIR=/app/static \
+    YTARR_POT_SERVER_DIR=/opt/bgutil-pot \
     XDG_CACHE_HOME=/config/cache \
     DENO_DIR=/config/cache/deno \
     HOME=/config/home

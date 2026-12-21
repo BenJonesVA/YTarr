@@ -25,6 +25,7 @@ from ytarr.services import (
     jobs,
     library,
     poller,
+    pot,
     recommend,
     release,
     ytdlp_manager,
@@ -70,6 +71,7 @@ def put_settings(body: dict[str, Any], s: Session = Depends(get_session)) -> dic
     if scheduler.scheduler.running:
         scheduler.configure()
     queue.wake()
+    pot.server.wake()
     return get_settings(s)
 
 
@@ -116,6 +118,7 @@ def system(s: Session = Depends(get_session)) -> dict[str, Any]:
         "version": __version__,
         "release": release.state(),
         "ytdlp": ytdlp_manager.state(),
+        "pot": pot.server.state(),
         "media_dir": str(env.media_dir),
         "library_dir": str(library.library_root(app)),
         "media_available": library.media_root_available(app),

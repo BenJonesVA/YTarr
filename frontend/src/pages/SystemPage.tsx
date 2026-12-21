@@ -326,6 +326,7 @@ function YtdlpAndStorage() {
           auto-update is on in Settings, installs new versions without a restart.
         </Text>
       </Section>
+      <PotSection pot={sys.data.pot} />
       <Section title="Storage">
         {disk ? (
           <div>
@@ -438,5 +439,53 @@ export function SystemPage() {
       <Backups />
       <YtdlpAndStorage />
     </Stack>
+  );
+}
+
+const POT_STATUS: Record<SystemInfo["pot"]["status"], { label: string; color: string }> = {
+  running: { label: "working", color: "teal" },
+  starting: { label: "starting", color: "blue" },
+  unreachable: { label: "not reachable", color: "orange" },
+  failed: { label: "not running", color: "red" },
+  missing: { label: "not bundled", color: "gray" },
+  off: { label: "off", color: "gray" },
+};
+
+function PotSection({ pot }: { pot: SystemInfo["pot"] }) {
+  const st =
+    pot.status === "starting" && pot.mode === "external"
+      ? { label: "checking", color: "blue" }
+      : POT_STATUS[pot.status];
+  const where =
+    pot.mode === "external"
+      ? `Your provider at ${pot.url}`
+      : pot.mode === "builtin"
+        ? "Built-in provider"
+        : "Turned off in Settings";
+  return (
+    <Section title="PO token provider">
+      <div>
+        <Text fw={500}>
+          {pot.version ? `bgutil ${pot.version}` : "bgutil"}
+          <Badge color={st.color} variant="light" ml={6}>
+            {st.label}
+          </Badge>
+        </Text>
+        <Text size="xs" c="dimmed">
+          {where}
+          {pot.since && pot.status !== "off" ? ` · since ${ago(pot.since)}` : ""}
+        </Text>
+        {pot.error && pot.status !== "missing" && (
+          <Text size="xs" c="red">
+            {pot.error}
+          </Text>
+        )}
+      </div>
+      <Text size="xs" c="dimmed">
+        {pot.status === "missing"
+          ? "This install doesn't include the token server (the Docker image does). Run one yourself and choose it in Settings, or leave it off."
+          : "Gives yt-dlp the proof-of-origin tokens YouTube asks for, so downloads don't fail with 403 errors or drop to low quality."}
+      </Text>
+    </Section>
   );
 }

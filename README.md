@@ -32,6 +32,8 @@ each video is an episode.
 - Download queue with retries and backoff. When YouTube shows a bot check, YTarr pauses all
   traffic instead of hammering it.
 - yt-dlp updates itself daily (or on demand) without restarting the container
+- A built-in PO token provider, so downloads keep working when YouTube asks yt-dlp for
+  proof-of-origin tokens
 - Tells you when a new YTarr release is out
 - Optional cookies file for age-restricted or members-only videos
 - Skip videos by title (regex) or length, e.g. leave out multi-hour stream recordings
@@ -186,8 +188,23 @@ Everything except the paths below is set in the web UI (**Settings**).
 | `YTARR_PORT` | `8484` | HTTP port |
 | `YTARR_LOG_LEVEL` | `INFO` | Log level |
 | `YTARR_LOG_JSON` | `true` | JSON logs (set `false` for readable console logs) |
+| `YTARR_POT_PORT` | `4416` | Loopback port of the built-in PO token server |
 
 Logs never contain the admin password, cookies, or tokens.
+
+## PO tokens
+
+YouTube asks some of its apps for a proof-of-origin (PO) token before it streams video. yt-dlp
+can't make these on its own; without one, downloads can fail with 403 errors or come out in low
+quality. The Docker image includes the
+[bgutil PO token provider](https://github.com/Brainicism/bgutil-ytdlp-pot-provider), and YTarr
+runs it inside the container, reachable only from inside it. Nothing to set up: the System page
+shows whether it's working.
+
+In **Settings → PO tokens** you can instead use a provider server you run yourself (version 2 of
+bgutil; give its address as YTarr reaches it, e.g. `http://bgutil-provider:4416`), or turn tokens
+off. When running natively there's no built-in server, so YTarr works without tokens unless you
+point it at one.
 
 ## Plex
 

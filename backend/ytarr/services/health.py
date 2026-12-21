@@ -13,12 +13,13 @@ from sqlmodel import Session, select
 from ytarr.config import get_env
 from ytarr.db.models import Channel, Video, VideoStatus, utcnow
 from ytarr.plex import config as plex_config
-from ytarr.services import cookies, jobs, library, ytdlp_manager
+from ytarr.services import cookies, jobs, library, pot, ytdlp_manager
 from ytarr.services import settings as settings_svc
 from ytarr.services.ytdlp import paused_until
 
 LOW_DISK_WARN = 20 * 1024**3
 COOKIES_WARN = timedelta(days=14)
+POT_GRACE = timedelta(minutes=2)  # ride out restarts
 
 
 @dataclass
@@ -81,6 +82,18 @@ def run_checks(s: Session, *, scheduler_running: bool) -> list[dict[str, Any]]:
                 "yt-dlp",
                 f"yt-dlp {yt['latest']} is available (running {yt['installed']}). "
                 "Old versions stop working as YouTube changes.",
+            )
+        )
+
+    p = pot.server
+    if p.status in ("failed", "unreachable") and p.since and utcnow() - p.since > POT_GRACE:
+        out.append(
+            Check(
+                "warning",
+                "youtube",
+                f"{p.error}. Without PO tokens, some downloads may fail or come out in low "
+                "quality.",
+                "/settings",
             )
         )
 

@@ -23,6 +23,9 @@ class Env(BaseSettings):
     log_level: str = "INFO"
     log_json: bool = True
     static_dir: Path | None = None  # built SPA; defaults to <package>/../static
+    # The bundled bgutil PO token server (set in the Docker image) and its loopback port.
+    pot_server_dir: Path | None = None
+    pot_port: int = 4416
     # Disable background jobs (tests, one-off commands).
     disable_scheduler: bool = False
 

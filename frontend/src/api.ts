@@ -203,6 +203,8 @@ export interface Settings {
   sleep_requests_seconds: number;
   rate_limit: string | null;
   ytdlp_auto_update: boolean;
+  pot_provider: "builtin" | "external" | "off";
+  pot_url: string | null;
   update_check: boolean;
   backup_enabled: boolean;
   backup_keep: number;
@@ -233,6 +235,15 @@ export interface SystemInfo {
     last_error?: string | null;
     updating: boolean;
     source: "bundled" | "updated";
+  };
+  pot: {
+    mode: "builtin" | "external" | "off";
+    status: "off" | "missing" | "starting" | "running" | "unreachable" | "failed";
+    version: string | null;
+    error: string | null;
+    since: string | null;
+    url: string | null;
+    bundled: boolean;
   };
   media_dir: string;
   library_dir: string;

@@ -328,6 +328,36 @@ export function SettingsPage() {
         </Group>
       </Section>
 
+      <Section title="PO tokens">
+        <Text size="sm" c="dimmed">
+          YouTube asks for a proof-of-origin token when streaming video to some of its apps. Without
+          one, downloads can fail with 403 errors or come out in low quality. YTarr runs a token
+          provider for yt-dlp inside the container; the System page shows whether it's working.
+        </Text>
+        <SimpleGrid cols={{ base: 1, sm: 2 }}>
+          <Select
+            label="PO token provider"
+            allowDeselect={false}
+            data={[
+              { value: "builtin", label: "Built in (recommended)" },
+              { value: "external", label: "My own provider server" },
+              { value: "off", label: "Off" },
+            ]}
+            value={form.pot_provider}
+            onChange={(v) => v && set("pot_provider", v as Settings["pot_provider"])}
+          />
+          {form.pot_provider === "external" && (
+            <TextInput
+              label="Provider server address"
+              description="A bgutil-ytdlp-pot-provider server (version 2), as YTarr reaches it"
+              placeholder="http://bgutil-provider:4416"
+              value={form.pot_url ?? ""}
+              onChange={(e) => set("pot_url", e.currentTarget.value || null)}
+            />
+          )}
+        </SimpleGrid>
+      </Section>
+
       <Section title="Library">
         <TextInput
           label="Folder inside the media volume"

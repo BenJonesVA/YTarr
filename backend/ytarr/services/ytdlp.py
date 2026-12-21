@@ -17,6 +17,7 @@ from typing import Any
 from ytarr.config import get_env
 from ytarr.db.session import session_scope
 from ytarr.logs import get_logger
+from ytarr.services import pot
 from ytarr.services import settings as settings_svc
 from ytarr.services.errors import ErrorKind, classify, throttle_backoff
 
@@ -126,6 +127,7 @@ async def run_op(
             "op": op,
             "cookiefile": cookiefile,
             "sleep_requests": app.sleep_requests_seconds,
+            "pot": pot.server.request_config(app),
             **params,
         }
         proc = await asyncio.create_subprocess_exec(

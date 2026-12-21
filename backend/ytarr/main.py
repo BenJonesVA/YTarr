@@ -31,6 +31,7 @@ from ytarr.config import Env, get_env
 from ytarr.db.session import init_engine
 from ytarr.logs import get_logger, setup_logging
 from ytarr.plex import provider as plex_provider
+from ytarr.services import pot
 from ytarr.services.queue import queue
 
 log = get_logger(__name__)
@@ -59,9 +60,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     if not env.disable_scheduler:
         queue.start()
         scheduler.start()
+        pot.server.start()
     yield
     scheduler.shutdown()
     await queue.stop()
+    await pot.server.stop()
 
 
 def create_app() -> FastAPI:

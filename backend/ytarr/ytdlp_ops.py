@@ -45,6 +45,11 @@ def base_opts(req: dict[str, Any]) -> dict[str, Any]:
         opts["cookiefile"] = req["cookiefile"]
         # Logged-in default clients can be stripped to 360p by YouTube's SABR experiment.
         extractor_args["youtube"] = {"player_client": ["default", "mweb", "web_safari"]}
+    pot = req.get("pot") or {}
+    if pot.get("base_url"):
+        extractor_args["youtubepot-bgutilhttp"] = {"base_url": [pot["base_url"]]}
+    elif pot.get("off"):
+        extractor_args.setdefault("youtube", {})["fetch_pot"] = ["never"]
     extractor_args.update(req.get("extractor_args") or {})
     if extractor_args:
         opts["extractor_args"] = extractor_args

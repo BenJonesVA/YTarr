@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
@@ -63,6 +64,9 @@ class AppSettings(BaseModel):
 
     # yt-dlp
     ytdlp_auto_update: bool = True
+    # PO tokens for YouTube: the bundled provider, one you run yourself, or none.
+    pot_provider: Literal["builtin", "external", "off"] = "builtin"
+    pot_url: str | None = Field(None, description="External provider, e.g. http://bgutil:4416")
     # Ask GitHub once a day whether a newer YTarr release is out
     update_check: bool = True
 
@@ -97,6 +101,14 @@ class AppSettings(BaseModel):
         v = (v or "").strip() or None
         if v and not re.fullmatch(r"\d+(\.\d+)?[KMG]?", v, re.I):
             raise ValueError("rate limit looks like 500K or 5M")
+        return v
+
+    @field_validator("pot_url")
+    @classmethod
+    def _pot_url(cls, v: str | None) -> str | None:
+        v = (v or "").strip().rstrip("/") or None
+        if v and not re.fullmatch(r"https?://[^\s/?#]+(/[^\s?#]*)?", v):
+            raise ValueError("the PO token server address looks like http://host:4416")
         return v
 
     @field_validator("library_subdir")

@@ -38,6 +38,18 @@ reload a package that was upgraded under it. With child processes, a daily `pip 
 the next download, with no restart. If the install fails, the old pointer stays. If the pointer is
 missing, the copy bundled in the image is used.
 
+**PO tokens come from a provider bundled in the image.** YouTube wants a proof-of-origin token on
+stream requests from some clients (web, mweb and others); without one those downloads fail with
+403s or drop to low quality. The `bgutil-ytdlp-pot-provider` yt-dlp plugin is a Python dependency,
+and its HTTP server is built into the image (`/opt/bgutil-pot`) and run by YTarr with the Deno that
+yt-dlp already needs, bound to 127.0.0.1 (`services/pot.py` restarts it if it dies). We chose that
+over a required sidecar container so a plain `docker compose up` just works. The plugin sits in the
+venv, outside the self-updated yt-dlp, so it keeps loading after yt-dlp updates. Its version is
+pinned in both `pyproject.toml` and the Dockerfile's `BGUTIL_VERSION` (the plugin refuses a server
+of another major version; a test keeps the two in step). Settings can point at an external server
+instead, or turn tokens off (`youtube:fetch_pot=never`). The server's output is never logged,
+because it prints the tokens it mints.
+
 **Detection is RSS first, listings second.** Polling a channel's feed is cheap and catches new
 uploads quickly. The feed holds only about 15 entries and can't tell Shorts or lives apart, so an
 unknown id triggers a small listing of the channel's `/videos`, `/shorts` and `/streams` tabs. A

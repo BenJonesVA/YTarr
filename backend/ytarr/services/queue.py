@@ -20,7 +20,7 @@ from ytarr.config import get_env
 from ytarr.db.models import Channel, Video, VideoKind, VideoStatus, utcnow
 from ytarr.db.session import session_scope
 from ytarr.logs import get_logger
-from ytarr.services import activity, hub, library, naming, notify
+from ytarr.services import activity, hub, library, naming, notify, pot
 from ytarr.services import settings as settings_svc
 from ytarr.services.channels import effective
 from ytarr.services.errors import MAX_ATTEMPTS, ErrorKind, classify, retry_delay
@@ -183,6 +183,7 @@ class DownloadQueue:
             "sponsorblock": eff.sponsorblock,
             "sponsorblock_categories": app.sponsorblock_categories,
             "sleep_requests": app.sleep_requests_seconds,
+            "pot": pot.server.request_config(app),
         }
         hub.progress[video_id] = {
             "id": video_id,
