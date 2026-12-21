@@ -1,7 +1,7 @@
 # YTarr design
 
-[SPEC.md](../SPEC.md) sets the goals. This file records how we meet them and why. Update it when a
-decision changes.
+[SPEC.md](SPEC.md), the original brief, sets the goals. This file records how we meet them and
+why. Update it when a decision changes.
 
 ## Shape
 

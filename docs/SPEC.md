@@ -2,8 +2,11 @@
 
 Project name: **YTarr**.
 
+> **This is the original brief YTarr was built from, kept for history.** For how the app works
+> today, see the [README](../README.md).
+>
 > **The goals below are what count; the design suggestions are not binding.** Decisions that
-> differ from this spec are recorded in [docs/DESIGN.md](docs/DESIGN.md). Added goal: automatic
+> differ from this spec are recorded in [DESIGN.md](DESIGN.md). Added goal: automatic
 > cleanup of old videos using Maintainerr-style rules set up in the UI (phase 3). Plex
 > integration moved to the last phase.
 
