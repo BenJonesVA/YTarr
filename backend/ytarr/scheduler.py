@@ -8,7 +8,7 @@ from apscheduler.triggers.interval import IntervalTrigger
 from ytarr.db.session import session_scope
 from ytarr.plex import config as plex_config
 from ytarr.plex import sync as plex_sync
-from ytarr.services import cleanup, jobs, notify, poller, recommend, stats, ytdlp_manager
+from ytarr.services import backup, cleanup, jobs, notify, poller, recommend, stats, ytdlp_manager
 from ytarr.services import settings as settings_svc
 
 RECS_HOURS = 12
@@ -71,6 +71,15 @@ def configure() -> None:
         id="recommendations",
         replace_existing=True,
     )
+    if app.backup_enabled:
+        scheduler.add_job(
+            backup.scheduled_run,
+            IntervalTrigger(hours=24, start_date=_continue_from("backup", 24), jitter=600),
+            id="backup",
+            replace_existing=True,
+        )
+    elif scheduler.get_job("backup"):
+        scheduler.remove_job("backup")
     scheduler.add_job(notify.flush, IntervalTrigger(seconds=30), id="notify", replace_existing=True)
     scheduler.add_job(
         notify.check_health,

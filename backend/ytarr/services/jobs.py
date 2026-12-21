@@ -20,6 +20,7 @@ JOBS: dict[str, str] = {
     "cleanup": "Cleanup rules",
     "plex_sync": "Plex sync",
     "recommendations": "Recommendations",
+    "backup": "Database backup",
 }
 running: set[str] = set()
 

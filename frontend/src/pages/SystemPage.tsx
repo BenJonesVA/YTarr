@@ -17,6 +17,8 @@ import {
   IconAlertCircle,
   IconAlertTriangle,
   IconCircleCheck,
+  IconDatabase,
+  IconDownload,
   IconInfoCircle,
   IconPlayerPlay,
   IconRefresh,
@@ -25,7 +27,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
-import { api, post, type HealthCheck, type JobInfo, type SystemInfo } from "../api";
+import {
+  api,
+  post,
+  type BackupList,
+  type HealthCheck,
+  type JobInfo,
+  type SystemInfo,
+} from "../api";
 import { ago, bytes } from "../format";
 
 function Section({
@@ -277,12 +286,89 @@ function YtdlpAndStorage() {
   );
 }
 
+function Backups() {
+  const qc = useQueryClient();
+  const list = useQuery({
+    queryKey: ["backups"],
+    queryFn: () => api<BackupList>("/api/system/backups"),
+    refetchInterval: (q) => (q.state.data?.running ? 2_000 : false),
+  });
+  const create = useMutation({
+    mutationFn: () => post("/api/system/backups"),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["backups"] });
+      qc.invalidateQueries({ queryKey: ["jobs"] });
+    },
+    onError: (e) => notifications.show({ color: "red", message: (e as Error).message }),
+  });
+  const items = list.data?.items ?? [];
+  return (
+    <Section
+      title="Database backups"
+      right={
+        <Button
+          size="xs"
+          variant="light"
+          leftSection={<IconDatabase size={14} />}
+          loading={create.isPending || list.data?.running}
+          onClick={() => create.mutate()}
+        >
+          Back up now
+        </Button>
+      }
+    >
+      {items.length === 0 ? (
+        <Text size="sm" c="dimmed">
+          No backups yet.
+        </Text>
+      ) : (
+        <Table verticalSpacing="xs">
+          <Table.Tbody>
+            {items.map((b) => (
+              <Table.Tr key={b.name}>
+                <Table.Td>
+                  <Tooltip label={b.name}>
+                    <Text size="sm">{dayjs(b.created_at).format("YYYY-MM-DD HH:mm")}</Text>
+                  </Tooltip>
+                </Table.Td>
+                <Table.Td>
+                  <Text size="sm" c="dimmed">
+                    {ago(b.created_at)} · {bytes(b.size_bytes)}
+                  </Text>
+                </Table.Td>
+                <Table.Td w={120}>
+                  <Button
+                    component="a"
+                    href={`/api/system/backups/${b.name}`}
+                    download
+                    size="xs"
+                    variant="default"
+                    leftSection={<IconDownload size={12} />}
+                  >
+                    Download
+                  </Button>
+                </Table.Td>
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      )}
+      <Text size="xs" c="dimmed">
+        Saved in {list.data?.dir ?? "the backups folder"}. A backup holds every account and your
+        Plex token, so keep downloads somewhere private. To restore, stop YTarr and unzip ytarr.db
+        into the config folder. The keep count and nightly schedule are on the Settings page.
+      </Text>
+    </Section>
+  );
+}
+
 export function SystemPage() {
   return (
     <Stack maw={900}>
       <Title order={2}>System</Title>
       <Health />
       <Jobs />
+      <Backups />
       <YtdlpAndStorage />
     </Stack>
   );

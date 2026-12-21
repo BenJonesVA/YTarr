@@ -44,6 +44,7 @@ each video is an episode.
 - Import your YouTube subscriptions from a Google Takeout `subscriptions.csv`
 - Activity log with filters; a System page with health checks, scheduled jobs (with "Run now"),
   yt-dlp version and disk space
+- Nightly database backups, kept in the config folder and downloadable from the System page
 - Live progress in the web UI
 - An **Overview** of new and part-watched videos, a **Videos** page with everything you've
   downloaded, and an in-app player with theater mode that resumes where you left off in Plex
@@ -104,11 +105,21 @@ Images are built for amd64 and arm64. `latest` follows `main`; version tags (`v1
 
 | Path | Contents |
 |---|---|
-| `/config` | `ytarr.db` (SQLite), `cookies.txt`, `ytdlp/` (self-updated yt-dlp), `secret.key` |
+| `/config` | `ytarr.db` (SQLite), `backups/`, `cookies.txt`, `ytdlp/` (self-updated yt-dlp), `secret.key` |
 | `/media` | `YouTube/<Channel> [youtube-<id>]/…` (the folder name is configurable in Settings) |
 
 The container never runs as root. Both folders must be writable by the `user:` you set (run
 `id` on the host to find your uid and gid).
+
+### Backups
+
+Every night YTarr saves a zipped copy of its database to `/config/backups` and keeps the newest
+seven (both adjustable in Settings). The System page has **Back up now** and a download link for
+each backup. A backup holds every account and your Plex token, so store downloads somewhere
+private. Cookies and `secret.key` are not included.
+
+To restore: stop the container, unzip `ytarr.db` from the backup over `/config/ytarr.db`, and
+start it again. A backup from an older YTarr version is upgraded on start.
 
 ## File layout
 
