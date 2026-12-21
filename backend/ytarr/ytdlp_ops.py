@@ -101,6 +101,10 @@ def op_video_info(req: dict[str, Any]) -> dict[str, Any]:
         "title": info.get("title") or "",
         "description": info.get("description") or "",
         "channel_id": info.get("channel_id"),
+        "channel": info.get("channel") or info.get("uploader") or "",
+        "channel_handle": info.get("uploader_id")
+        if str(info.get("uploader_id")).startswith("@")
+        else None,
         "timestamp": info.get("timestamp") or info.get("release_timestamp"),
         "upload_date": info.get("upload_date"),
         "duration": info.get("duration"),
@@ -109,6 +113,55 @@ def op_video_info(req: dict[str, Any]) -> dict[str, Any]:
 
 
 _NO_TAB = ("does not have a", "This channel has no", "The playlist does not exist")
+
+
+def _entries(info: dict[str, Any]) -> list[dict[str, Any]]:
+    out = []
+    for e in info.get("entries") or []:
+        if not e or not e.get("id"):
+            continue
+        out.append(
+            {
+                "id": e["id"],
+                "title": e.get("title") or "",
+                "timestamp": e.get("timestamp") or e.get("release_timestamp"),
+                "upload_date": e.get("upload_date"),
+                "duration": e.get("duration"),
+                "live_status": e.get("live_status"),
+                "availability": e.get("availability"),
+            }
+        )
+    return out
+
+
+def op_playlist(req: dict[str, Any]) -> dict[str, Any]:
+    """A playlist's details and, unless ``limit`` is 0, its videos in playlist order."""
+    import yt_dlp
+
+    opts = base_opts(req) | {"extract_flat": "in_playlist", "ignoreerrors": False}
+    limit = req.get("limit")
+    if limit == 0:
+        opts["playlist_items"] = "0"
+    elif limit:
+        opts["playlistend"] = int(limit)
+    opts.setdefault("extractor_args", {})["youtubetab"] = {"approximate_date": [""]}
+    url = f"https://www.youtube.com/playlist?list={req['playlist_id']}"
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        info = ydl.extract_info(url, download=False)
+    thumbs = [t for t in info.get("thumbnails") or [] if t.get("url")]
+    thumb = max(thumbs, key=lambda t: t.get("width") or 0)["url"] if thumbs else None
+    handle = info.get("uploader_id")
+    return {
+        "id": info.get("id"),
+        "name": info.get("title") or "",
+        "description": info.get("description") or "",
+        "owner_id": info.get("channel_id"),
+        "owner_name": info.get("channel") or info.get("uploader"),
+        "handle": handle if handle and str(handle).startswith("@") else None,
+        "thumb": thumb,
+        "count": info.get("playlist_count"),
+        "entries": _entries(info),
+    }
 
 
 def op_list_tab(req: dict[str, Any]) -> dict[str, Any]:
@@ -128,22 +181,7 @@ def op_list_tab(req: dict[str, Any]) -> dict[str, Any]:
         if any(s in str(e) for s in _NO_TAB):
             return {"entries": [], "missing_tab": True}
         raise
-    entries = []
-    for e in info.get("entries") or []:
-        if not e or not e.get("id"):
-            continue
-        entries.append(
-            {
-                "id": e["id"],
-                "title": e.get("title") or "",
-                "timestamp": e.get("timestamp") or e.get("release_timestamp"),
-                "upload_date": e.get("upload_date"),
-                "duration": e.get("duration"),
-                "live_status": e.get("live_status"),
-                "availability": e.get("availability"),
-            }
-        )
-    return {"entries": entries, "missing_tab": False}
+    return {"entries": _entries(info), "missing_tab": False}
 
 
 def _best_thumb(e: dict[str, Any]) -> str | None:
@@ -198,6 +236,7 @@ OPS = {
     "channel_info": op_channel_info,
     "video_info": op_video_info,
     "list_tab": op_list_tab,
+    "playlist": op_playlist,
     "feed": op_feed,
 }
 

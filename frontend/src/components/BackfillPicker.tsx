@@ -8,6 +8,13 @@ const HELP: Record<BackfillMode, string> = {
   all: "Download the channel's entire back catalogue. Can be a lot of disk space.",
 };
 
+const PLAYLIST_HELP: Record<BackfillMode, string> = {
+  none: "Only download videos added to the playlist after following it.",
+  last_n: "Also download this many of the playlist's most recently uploaded videos.",
+  since: "Also download videos in the playlist uploaded on or after this date.",
+  all: "Download the whole playlist.",
+};
+
 export interface Backfill {
   mode: BackfillMode;
   count: number | string;
@@ -27,10 +34,13 @@ export function BackfillPicker({
   value,
   onChange,
   label = "Existing videos",
+  playlist = false,
 }: {
   value: Backfill;
   onChange: (b: Backfill) => void;
   label?: string;
+  /** Word the help for a playlist rather than a channel. */
+  playlist?: boolean;
 }) {
   return (
     <Stack gap="xs">
@@ -50,7 +60,7 @@ export function BackfillPicker({
           ]}
         />
         <Text size="xs" c="dimmed" mt={6}>
-          {HELP[value.mode]}
+          {(playlist ? PLAYLIST_HELP : HELP)[value.mode]}
         </Text>
       </div>
       {value.mode === "last_n" && (

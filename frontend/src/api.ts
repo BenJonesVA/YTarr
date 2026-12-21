@@ -13,10 +13,17 @@ export type VideoStatus =
 
 export type BackfillMode = "none" | "last_n" | "since" | "all";
 
+export type SourceKind = "channel" | "playlist";
+
 export interface Channel {
   id: string;
+  /** A followed playlist is its own show, stored and shown like a channel. */
+  kind: SourceKind;
   name: string;
+  /** A playlist's: its owner's @handle. */
   handle: string | null;
+  /** A playlist's owner. */
+  owner_name: string | null;
   description: string;
   folder_name: string;
   has_avatar: boolean;
@@ -531,7 +538,12 @@ export interface ChannelRequest {
   id: number;
   user_id: number;
   user: string | null;
+  /** The channel's id, or the playlist's for a playlist request. */
   channel_id: string;
+  kind: "channel" | "playlist" | "video";
+  /** Set when the request is for one video rather than the whole channel. */
+  video_id: string | null;
+  video_title: string | null;
   name: string;
   handle: string | null;
   avatar_url: string | null;

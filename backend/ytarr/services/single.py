@@ -30,7 +30,7 @@ class CannotAdd(Exception):
     pass
 
 
-def _why_not(v: Video) -> str | None:
+def why_not(v: Video) -> str | None:
     if v.status == VideoStatus.DOWNLOADED:
         return f"You already have “{v.title}”."
     if v.status == VideoStatus.DOWNLOADING:
@@ -75,26 +75,33 @@ def _published(info: dict[str, Any]) -> datetime | None:
     return None
 
 
-async def add_video(raw: str) -> Added:
-    video_id, short = parse_video(raw)
-    with session_scope() as s:
-        if (v := s.get(Video, video_id)) is not None:
-            ch = s.get(Channel, v.channel_id)
-            assert ch is not None
-            if why := _why_not(v):
-                raise CannotAdd(why)
-            video_svc.apply(s, v, video_svc.Action.DOWNLOAD)
-            return Added(v.id, v.title, ch.id, ch.name, False, ch.followed)
-
+async def lookup(video_id: str) -> dict[str, Any]:
+    """yt-dlp's details for a video, refusing ones that can't be downloaded yet."""
     info = await run_op("video_info", url=video_url(video_id), timeout=120)
     live = info.get("live_status")
     if live == "is_upcoming":
         raise CannotAdd("That video isn't out yet. Add it once it has premiered.")
     if live == "is_live":
         raise CannotAdd("That stream is still live. Add it once it has ended.")
-    cid = info.get("channel_id") or ""
-    if not is_channel_id(cid):
+    if not is_channel_id(info.get("channel_id") or ""):
         raise YtdlpError("yt-dlp did not say which channel that video is from")
+    return info
+
+
+async def add_video(raw: str, info: dict[str, Any] | None = None) -> Added:
+    """Queue one video at the front. `info` is a lookup() already made for it, if any."""
+    video_id, short = parse_video(raw)
+    with session_scope() as s:
+        if (v := s.get(Video, video_id)) is not None:
+            ch = s.get(Channel, v.channel_id)
+            assert ch is not None
+            if why := why_not(v):
+                raise CannotAdd(why)
+            video_svc.apply(s, v, video_svc.Action.DOWNLOAD)
+            return Added(v.id, v.title, ch.id, ch.name, False, ch.followed)
+
+    info = info or await lookup(video_id)
+    cid = info["channel_id"]
 
     new_channel = False
     with session_scope() as s:
@@ -143,7 +150,7 @@ async def add_video(raw: str) -> Added:
                 s, "video", f"Queued manually: {v.title}", channel_id=cid, video_id=v.id
             )
             queue.wake()
-        elif why := _why_not(v):
+        elif why := why_not(v):
             raise CannotAdd(why)
         else:
             video_svc.apply(s, v, video_svc.Action.DOWNLOAD)

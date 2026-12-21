@@ -29,7 +29,7 @@ import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { api, post, type Recommendation, type Recommendations } from "../api";
 import { useCan } from "../auth";
-import { useRequestChannel } from "../components/RequestChannelModal";
+import { useRequest } from "../components/RequestChannelModal";
 
 const SUBSCRIBED = "You subscribe on YouTube";
 
@@ -76,7 +76,7 @@ function SectionHead({
 /** Request (or, for admins, add) a recommended channel, and dismiss one. */
 function useRecActions(rec: Recommendation) {
   const qc = useQueryClient();
-  const request = useRequestChannel();
+  const request = useRequest();
   const dismiss = useMutation({
     mutationFn: () => post(`/api/recommendations/${rec.id}/dismiss`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["recommendations"] }),

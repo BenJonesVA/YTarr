@@ -12,7 +12,7 @@ from sqlalchemy import func
 from sqlmodel import Session, col, select
 
 from ytarr.auth import require_perm, require_user
-from ytarr.db.models import BackfillMode, Channel, Video, VideoKind, VideoStatus
+from ytarr.db.models import BackfillMode, Channel, SourceKind, Video, VideoKind, VideoStatus
 from ytarr.db.session import get_session, session_scope
 from ytarr.logs import get_logger
 from ytarr.permissions import Perm
@@ -45,6 +45,7 @@ def check_backfill(mode: BackfillMode | None, value: str | None) -> None:
 
 class AddChannel(BaseModel):
     url: str = Field(min_length=1, max_length=500)
+    kind: SourceKind = SourceKind.CHANNEL
     backfill_mode: BackfillMode = BackfillMode.NONE
     backfill_value: str | None = None
 
@@ -192,7 +193,9 @@ def list_channels(s: Session = Depends(get_session)) -> list[dict[str, Any]]:
 @router.post("", status_code=201, dependencies=admin)
 async def add_channel(body: AddChannel) -> dict[str, Any]:
     try:
-        ch = await channel_svc.add_channel(body.url, body.backfill_mode, body.backfill_value)
+        playlist = body.kind == SourceKind.PLAYLIST
+        add = channel_svc.add_playlist if playlist else channel_svc.add_channel
+        ch = await add(body.url, body.backfill_mode, body.backfill_value)
     except InvalidChannelInput as e:
         raise HTTPException(422, str(e)) from e
     except channel_svc.ChannelExists as e:
@@ -200,7 +203,8 @@ async def add_channel(body: AddChannel) -> dict[str, Any]:
     except Throttled as e:
         raise HTTPException(503, str(e)) from e
     except YtdlpError as e:
-        raise HTTPException(502, f"Couldn't look up that channel: {e.classified.summary}") from e
+        what = "playlist" if body.kind == SourceKind.PLAYLIST else "channel"
+        raise HTTPException(502, f"Couldn't look up that {what}: {e.classified.summary}") from e
     spawn(poller.sync_one(ch.id))
     return _dto(ch)
 

@@ -37,6 +37,7 @@ import {
 import { can, useCan, useMe } from "../auth";
 import { ConfirmDelete, useVideoAction } from "../components/VideoActions";
 import { AddVideoModal } from "../components/AddVideoModal";
+import { RequestChannelModal } from "../components/RequestChannelModal";
 import { VideoCard, VideoGrid, VideoGridSkeleton, timeLeft } from "../components/VideoCard";
 import { surfaces } from "../theme";
 
@@ -196,19 +197,21 @@ export function VideosPage() {
               .filter((c) => c.counts.downloaded)
               .map((c) => ({ value: c.id, label: c.name }))}
           />
-          {canAdd && (
-            <Button
-              size="md"
-              variant="default"
-              leftSection={<IconVideoPlus size={16} />}
-              onClick={adding.open}
-            >
-              Add video
-            </Button>
-          )}
+          <Button
+            size="md"
+            variant="default"
+            leftSection={<IconVideoPlus size={16} />}
+            onClick={adding.open}
+          >
+            {canAdd ? "Add video" : "Request a video"}
+          </Button>
         </Group>
       </Group>
-      <AddVideoModal opened={addingVideo} onClose={adding.close} />
+      {canAdd ? (
+        <AddVideoModal opened={addingVideo} onClose={adding.close} />
+      ) : (
+        <RequestChannelModal opened={addingVideo} onClose={adding.close} kind="video" />
+      )}
 
       <SegmentedControl
         value={filter}

@@ -328,6 +328,7 @@ export function ChannelSettingsModal({
             value={form.backfill}
             onChange={(b) => set("backfill", b)}
             label="Existing videos (backfill)"
+            playlist={channel.kind === "playlist"}
           />
           <Divider />
           <Switch
