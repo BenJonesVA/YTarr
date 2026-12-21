@@ -53,6 +53,7 @@ export function VideoCard({
   dim,
   footer,
   href,
+  menu,
 }: {
   video: CardVideo;
   /** The line under the channel name; defaults to age and resolution. */
@@ -63,6 +64,8 @@ export function VideoCard({
   footer?: ReactNode;
   /** Open this address in a new tab instead of the watch page (for videos not downloaded). */
   href?: string;
+  /** Actions in a ⋮ menu beside the title. */
+  menu?: ReactNode;
 }) {
   const pct = watchedPct(v);
   const kind = KIND_LABEL[v.kind];
@@ -126,6 +129,7 @@ export function VideoCard({
             )}
             <div className={classes.meta}>{meta ?? defaultMeta}</div>
           </div>
+          {menu && <div className={`${classes.above} ${classes.menu}`}>{menu}</div>}
         </Group>
       </div>
       {/* Pinned to the bottom so footers line up across a grid row. */}
