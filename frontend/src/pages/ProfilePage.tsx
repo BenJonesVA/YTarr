@@ -6,12 +6,9 @@ import {
   Button,
   Card,
   Center,
-  Code,
-  CopyButton,
   Divider,
   FileButton,
   Group,
-  List,
   Loader,
   Stack,
   Text,
@@ -19,11 +16,12 @@ import {
   Title,
 } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
-import { IconBrandYoutube, IconPuzzle, IconTrash, IconUpload } from "@tabler/icons-react";
+import { IconBrandYoutube, IconTrash, IconUpload } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
 import { useEffect, useState, type ReactNode } from "react";
-import { api, del, post, put, type Profile } from "../api";
+import { api, del, put, type Profile } from "../api";
+import { ExtensionSetup } from "../components/ExtensionSetup";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -36,152 +34,15 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-/** The connection code the extension takes: this server's address plus the token. */
-function connectionCode(token: string): string {
-  const json = JSON.stringify({ s: window.location.origin, t: token });
-  const b64 = btoa(json).replaceAll("+", "-").replaceAll("/", "_");
-  let end = b64.length;
-  while (b64[end - 1] === "=") end--; // base64url drops the padding
-  return "ytarr:" + b64.slice(0, end);
-}
-
-function ExtensionSetup({
-  profile: p,
-  onChange,
-  onError,
-}: Readonly<{
-  profile: Profile;
-  onChange: (p: Profile) => void;
-  onError: (e: Error) => void;
-}>) {
-  const [code, setCode] = useState<string | null>(null);
-  const ext = p.extension;
-  const pair = useMutation({
-    mutationFn: () => post<{ token: string; profile: Profile }>("/api/me/extension"),
-    onSuccess: (r) => {
-      setCode(connectionCode(r.token));
-      onChange(r.profile);
-    },
-    onError,
-  });
-  const unpair = useMutation({
-    mutationFn: () => del<Profile>("/api/me/extension"),
-    onSuccess: (r) => {
-      setCode(null);
-      onChange(r);
-    },
-    onError,
-  });
-  useEffect(() => {
-    if (ext.synced_at) setCode(null);
-  }, [ext.synced_at]);
-
-  if (ext.paired && ext.synced_at && !code) {
-    return (
-      <Group>
-        <IconPuzzle size={18} />
-        <Text size="sm">
-          Connected{ext.browser ? ` in ${ext.browser}` : ""} · cookies sent{" "}
-          {dayjs(ext.synced_at).fromNow()}
-        </Text>
-        <Button variant="default" size="xs" onClick={() => pair.mutate()} loading={pair.isPending}>
-          Connect another browser
-        </Button>
-        <Button
-          variant="subtle"
-          color="red"
-          size="xs"
-          onClick={() => unpair.mutate()}
-          loading={unpair.isPending}
-        >
-          Disconnect
-        </Button>
-      </Group>
-    );
-  }
-
-  return (
-    <Stack gap="xs">
-      <Text size="sm" c="dimmed">
-        It sends your YouTube cookies to YTarr every few hours and whenever you sign in, so they
-        never go stale. It also adds a YTarr button to videos on YouTube, to download or request
-        them. It reads no other site.
-      </Text>
-      <List type="ordered" size="sm" spacing={6}>
-        <List.Item>
-          <Anchor href="/ytarr-extension.zip" download>
-            Download the extension
-          </Anchor>{" "}
-          and unzip it.
-          <List size="xs" c="dimmed" withPadding mt={4}>
-            <List.Item>
-              Chrome, Edge, Brave: open <Code>chrome://extensions</Code>, turn on Developer mode,
-              choose Load unpacked and pick the unzipped folder.
-            </List.Item>
-            <List.Item>
-              Firefox: open <Code>about:debugging#/runtime/this-firefox</Code>, choose Load
-              Temporary Add-on and pick <Code>manifest.json</Code> (Firefox removes it when it
-              restarts).
-            </List.Item>
-          </List>
-        </List.Item>
-        <List.Item>Make sure you're signed in to YouTube in that browser.</List.Item>
-        <List.Item>
-          {code ? (
-            <Stack gap={6}>
-              <Text size="sm">
-                Click the YTarr icon in your browser's toolbar (in Chrome it may be under the
-                puzzle-piece menu), choose Connect to YTarr and paste this code. Keep it private: it
-                lets that browser update your YouTube cookies and send videos as you.
-              </Text>
-              <Group gap="xs" wrap="nowrap">
-                <Code style={{ wordBreak: "break-all" }}>{code}</Code>
-                <CopyButton value={code}>
-                  {({ copied, copy }) => (
-                    <Button
-                      style={{ flexShrink: 0 }}
-                      size="xs"
-                      variant="light"
-                      color={copied ? "teal" : undefined}
-                      onClick={copy}
-                    >
-                      {copied ? "Copied" : "Copy"}
-                    </Button>
-                  )}
-                </CopyButton>
-              </Group>
-              <Group gap="xs">
-                <Loader size="xs" />
-                <Text size="xs" c="dimmed">
-                  Waiting for the extension…
-                </Text>
-              </Group>
-            </Stack>
-          ) : (
-            <Button
-              size="xs"
-              leftSection={<IconPuzzle size={14} />}
-              loading={pair.isPending}
-              onClick={() => pair.mutate()}
-            >
-              {ext.paired ? "Make a new connection code" : "Create a connection code"}
-            </Button>
-          )}
-        </List.Item>
-      </List>
-    </Stack>
-  );
-}
-
 export function ProfilePage() {
   const qc = useQueryClient();
   const profile = useQuery({
     queryKey: ["profile"],
     queryFn: () => api<Profile>("/api/me/profile"),
-    // While a new extension connection waits for its first send, watch for it.
+    // While a new extension connection waits for its first call, watch for it.
     refetchInterval: (q) => {
       const ext = q.state.data?.extension;
-      return ext?.paired && !ext.synced_at ? 3000 : false;
+      return ext?.pending || (ext?.paired && !ext.synced_at) ? 3000 : false;
     },
   });
   const [handle, setHandle] = useState("");
@@ -326,7 +187,7 @@ export function ProfilePage() {
           )}
         </Group>
 
-        <Divider label="Easiest: the YTarr browser extension" labelPosition="left" />
+        <Divider id="extension" label="Easiest: the YTarr browser extension" labelPosition="left" />
         <ExtensionSetup profile={p} onChange={saved} onError={onError} />
 
         <Divider label="Or upload a cookies.txt file" labelPosition="left" />

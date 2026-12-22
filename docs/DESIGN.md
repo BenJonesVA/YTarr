@@ -215,10 +215,14 @@ folder (`folder_name` column), so nothing moves and Plex doesn't see a new show.
   `password_login: false` so the form is hidden. It can only be turned on by an admin with a
   Plex id, it lapses while Plex has no URL or token, and `YTARR_PASSWORD_LOGIN=1` overrides it.
   Existing sessions and the browser extension's token are unaffected.
-- **Browser extension** (`extension/`, MV3 for Chrome and Firefox, zipped into the image at
-  `/ytarr-extension.zip`): pairs with a bearer token made on the Profile page (shown once as a
-  `ytarr:` code holding the server address and token; stored as a sha256 hash; a new code
-  replaces the old). It reads only `youtube.com` cookies and posts them to
+- **Browser extension** (`extension/`, MV3 for Chrome and Firefox): pairs with a bearer token,
+  stored as a sha256 hash. `POST /api/me/extension/download` zips a copy for one browser family
+  with the server address and token in `connection.json`, the server in its host permissions, and
+  only that browser's `background` entry. That token is held as `ext_next_hash` and replaces the
+  current one on first use, so a download that is never installed breaks nothing. A `ytarr:` code
+  with the same contents can be pasted instead, and replaces the old token at once. The status
+  reply carries the version the server hands out, so an outdated copy can say so; bump
+  `version` in `extension/manifest.json` with every change to it. It reads only `youtube.com` cookies and posts them to
   `/api/extension/cookies` every 6 hours and a minute after the sign-in cookies change. The
   server converts them to `cookies.txt` and re-validates only when they changed. The YTarr
   address is an optional host permission granted at pairing, so the extension can reach the

@@ -28,6 +28,8 @@ class Env(BaseSettings):
     pot_port: int = 4416
     # Lockfiles of software bundled into the image, for the dependency check.
     sbom_dir: Path | None = None
+    # The browser extension's files (set in the Docker image); defaults to the checkout's.
+    extension_dir: Path | None = None
     # Disable background jobs (tests, one-off commands).
     disable_scheduler: bool = False
 

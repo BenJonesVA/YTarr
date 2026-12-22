@@ -296,6 +296,7 @@ def profile_dto(u: User) -> dict[str, Any]:
         "plex_history": bool((u.plex_watch or {}).get("watched")),
         "extension": {
             "paired": u.ext_token_hash is not None,
+            "pending": u.ext_next_hash is not None,  # downloaded, not used yet
             "browser": u.ext_browser,
             "paired_at": u.ext_paired_at,
             "synced_at": u.ext_synced_at,

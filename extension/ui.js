@@ -59,7 +59,15 @@ function showStatus(last, user) {
 }
 
 async function render() {
-  const { server, last } = await ext.storage.local.get(["server", "last"]);
+  const { server, last, connectError } = await ext.storage.local.get([
+    "server",
+    "last",
+    "connectError",
+  ]);
+  $("update").hidden = !(server && last?.update);
+  if (server) $("update-link").href = `${server}/profile#extension`;
+  $("connect-error").hidden = !connectError;
+  $("connect-error").textContent = connectError ?? "";
   const unpaired = !server || last?.unpaired;
   $("connected").hidden = !server;
   $("disconnected").hidden = !!server;

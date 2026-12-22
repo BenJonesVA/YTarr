@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import io
+import json
 import re
 import time
+import zipfile
 from collections.abc import Iterator
 from datetime import timedelta
 from typing import Any
@@ -285,6 +288,7 @@ USER_ROUTES = {
     ("DELETE", "/api/me/youtube/cookies"),
     ("POST", "/api/me/extension"),
     ("DELETE", "/api/me/extension"),
+    ("POST", "/api/me/extension/download"),
 }
 
 
@@ -675,6 +679,71 @@ def test_browser_extension(
     assert not friend.get("/api/me/profile").json()["extension"]["paired"]
     friend.post("/api/me/extension")
     assert not friend.delete("/api/me/extension").json()["extension"]["paired"]
+
+
+def test_extension_download(people: tuple[TestClient, TestClient]) -> None:
+    admin, friend = people
+    ext = browser(friend)
+
+    def get(target: str, server: str = "https://ytarr.example:8443") -> tuple[dict, dict, set[str]]:
+        body = {"browser": target, "server": server}
+        r = friend.post("/api/me/extension/download", json=body)
+        assert r.status_code == 200, r.text
+        assert r.headers["cache-control"] == "no-store"
+        z = zipfile.ZipFile(io.BytesIO(r.content))
+        read = {n: json.loads(z.read(n)) for n in ("manifest.json", "connection.json")}
+        return read["manifest.json"], read["connection.json"], set(z.namelist())
+
+    def status(token: str, query: str = "") -> httpx.Response:
+        auth = {"Authorization": f"Bearer {token}"}
+        return ext.get(f"/api/extension/status{query}", headers=auth)
+
+    def mine() -> dict[str, Any]:
+        return friend.get("/api/me/profile").json()["extension"]
+
+    m, c, names = get("chrome")
+    assert m["background"] == {"service_worker": "background.js"}
+    assert "browser_specific_settings" not in m
+    assert m["host_permissions"][-1] == "https://ytarr.example/*"
+    assert c["server"] == "https://ytarr.example:8443"
+    used = {m["background"]["service_worker"], m["action"]["default_popup"], *m["icons"].values()}
+    used |= {m["options_ui"]["page"], *m["content_scripts"][0]["js"], "ui.js", "ui.css"}
+    assert used <= names
+    assert mine()["pending"] and not mine()["paired"]
+
+    # Its first call connects it.
+    r = status(c["token"], "?browser=Edge")
+    assert r.status_code == 200 and r.json()["extension_version"] == m["version"]
+    assert mine()["paired"] and not mine()["pending"] and mine()["browser"] == "Edge"
+
+    # Another download leaves the working one alone until it is used itself.
+    m, c2, _ = get("firefox", "http://[fd00::1]:8484")
+    assert m["background"] == {"scripts": ["background.js"]}
+    assert m["browser_specific_settings"]["gecko"]["id"]
+    assert m["host_permissions"][-1] == "http://[fd00::1]/*"
+    assert status(c["token"]).status_code == 200
+    assert status(c2["token"]).status_code == 200
+    assert status(c["token"]).status_code == 401
+    assert mine()["browser"] is None
+
+    # Disconnecting, or making a code, also cancels an unused download.
+    _, c3, _ = get("chrome")
+    friend.delete("/api/me/extension")
+    assert status(c3["token"]).status_code == 401
+    _, c4, _ = get("chrome")
+    friend.post("/api/me/extension")
+    assert status(c4["token"]).status_code == 401
+
+    for bad in (
+        "ftp://x",
+        "https://x/path",
+        "https://*",
+        'https://x"',
+        "https://a@b",
+        "https://x\n",
+    ):
+        r = friend.post("/api/me/extension/download", json={"browser": "chrome", "server": bad})
+        assert r.status_code == 422, bad
 
 
 def test_extension_videos(

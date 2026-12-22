@@ -1,8 +1,10 @@
 """The YTarr browser extension: sends a person's YouTube cookies so their feeds stay readable, and
 videos they pick on YouTube to download (or to request, if they can't add videos themselves).
 
-Pairing: on their Profile page a signed-in person makes a token (shown once, stored hashed);
-the extension keeps it and calls the bearer-token routes below. A new token replaces the old.
+Pairing: on their Profile page a signed-in person downloads a copy of the extension with a token
+inside, or makes a token to paste (shown once). Tokens are stored hashed; the extension calls the
+bearer-token routes below with its own. A new token replaces the old: a pasted one at once, a
+downloaded one when that copy is first used, so downloading doesn't cut off a working browser.
 """
 
 from __future__ import annotations
@@ -12,7 +14,7 @@ import secrets
 import time
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Path, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Request, Response
 from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 
@@ -25,6 +27,7 @@ from ytarr.db.session import get_session, session_scope
 from ytarr.logs import get_logger
 from ytarr.permissions import Perm
 from ytarr.services import crypto, single
+from ytarr.services import extension as ext_files
 from ytarr.services.ytdlp import Throttled, YtdlpError
 from ytarr.tasks import spawn
 
@@ -44,16 +47,49 @@ def _hash(token: str) -> str:
 def pair(me: User = Depends(require_user), s: Session = Depends(get_session)) -> dict[str, Any]:
     """A new extension token; any earlier one stops working."""
     token = TOKEN_PREFIX + secrets.token_urlsafe(32)
-    me.ext_token_hash = _hash(token)
+    me.ext_token_hash, me.ext_next_hash = _hash(token), None
     me.ext_paired_at, me.ext_synced_at, me.ext_browser = utcnow(), None, None
     s.add(me)
     s.commit()
     return {"token": token, "profile": profile_dto(me)}
 
 
+class Download(BaseModel):
+    browser: ext_files.Target
+    # The address this person's browser uses for YTarr: the server can't tell behind a proxy.
+    server: str = Field(
+        max_length=300, pattern=r"^https?://([A-Za-z0-9._-]+|\[[0-9A-Fa-f:]+\])(:[0-9]{1,5})?$"
+    )
+
+
+@router.post("/me/extension/download")
+def download(
+    body: Download, me: User = Depends(require_user), s: Session = Depends(get_session)
+) -> Response:
+    """The extension as a zip that connects itself to this person's account."""
+    token = TOKEN_PREFIX + secrets.token_urlsafe(32)
+    try:
+        data = ext_files.build_zip(body.browser, body.server, token)
+    except OSError as e:
+        log.warning("the browser extension's files are missing", error=str(e))
+        raise HTTPException(404, "This YTarr was installed without the browser extension") from e
+    me.ext_next_hash = _hash(token)
+    s.add(me)
+    s.commit()
+    return Response(
+        data,
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": 'attachment; filename="ytarr-extension.zip"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
 @router.delete("/me/extension")
 def unpair(me: User = Depends(require_user), s: Session = Depends(get_session)) -> dict:
-    me.ext_token_hash = me.ext_paired_at = me.ext_synced_at = me.ext_browser = None
+    me.ext_token_hash = me.ext_next_hash = me.ext_browser = None
+    me.ext_paired_at = me.ext_synced_at = None
     s.add(me)
     s.commit()
     return profile_dto(me)
@@ -73,7 +109,15 @@ def extension_user(
     scheme, _, token = authorization.partition(" ")
     user = None
     if scheme.lower() == "bearer" and token.startswith(TOKEN_PREFIX):
-        user = s.exec(select(User).where(User.ext_token_hash == _hash(token.strip()))).first()
+        hashed = _hash(token.strip())
+        user = s.exec(select(User).where(User.ext_token_hash == hashed)).first()
+        if user is None:
+            user = s.exec(select(User).where(User.ext_next_hash == hashed)).first()
+            if user is not None:  # a downloaded copy's first call: it takes over
+                user.ext_token_hash, user.ext_next_hash = hashed, None
+                user.ext_paired_at, user.ext_synced_at, user.ext_browser = utcnow(), None, None
+                s.add(user)
+                s.commit()
     if user is None:
         record_failure(ip)
         raise HTTPException(401, "This extension isn't connected. Make a new code in YTarr.")
@@ -86,11 +130,20 @@ def _status(u: User) -> dict[str, Any]:
         "cookies": u.yt_cookies_enc is not None,
         "feed_error": u.yt_feed_error,
         "synced_at": u.ext_synced_at,
+        "extension_version": ext_files.version(),  # so it can say when it is out of date
     }
 
 
 @router.get("/extension/status")
-def ext_status(me: User = Depends(extension_user)) -> dict[str, Any]:
+def ext_status(
+    browser: Annotated[str | None, Query(max_length=100)] = None,
+    me: User = Depends(extension_user),
+    s: Session = Depends(get_session),
+) -> dict[str, Any]:
+    if browser and browser != me.ext_browser:
+        me.ext_browser = browser
+        s.add(me)
+        s.commit()
     return _status(me)
 
 

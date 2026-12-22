@@ -288,7 +288,7 @@ function errorMessage(detail: unknown, fallback: string): string {
   return fallback;
 }
 
-export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function request(path: string, init: RequestInit): Promise<Response> {
   const headers = new Headers(init.headers);
   if (init.body && !(init.body instanceof FormData))
     headers.set("Content-Type", "application/json");
@@ -305,7 +305,23 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     }
     throw new ApiError(res.status, errorMessage(detail, `${res.status} ${res.statusText}`));
   }
+  return res;
+}
+
+export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const res = await request(path, init);
   return (res.status === 204 ? undefined : await res.json()) as T;
+}
+
+/** POST for a file, handed to the browser as a download. */
+export async function postDownload(path: string, body: unknown, filename: string): Promise<void> {
+  const res = await request(path, { method: "POST", body: JSON.stringify(body) });
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
 export const post = <T>(path: string, body?: unknown) =>
@@ -608,6 +624,8 @@ export interface Profile {
   plex_history: boolean;
   extension: {
     paired: boolean;
+    /** A copy was downloaded and hasn't connected yet. */
+    pending: boolean;
     browser: string | null;
     paired_at: string | null;
     synced_at: string | null;

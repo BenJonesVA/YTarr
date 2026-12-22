@@ -61,26 +61,44 @@ async function youtubeCookies() {
   }));
 }
 
-async function setBadge(ok) {
-  await ext.action.setBadgeText({ text: ok ? "" : "!" });
-  if (!ok) await ext.action.setBadgeBackgroundColor({ color: "#e8590c" });
+// Whether YTarr hands out a newer version than this one. Copies loaded by hand never update
+// themselves, so the badge and the popup say so.
+function outdated(offered) {
+  const parts = (v) => v.split(".").map(Number);
+  const [theirs, ours] = [parts(offered ?? "0"), parts(ext.runtime.getManifest().version)];
+  for (let i = 0; i < 4; i++) {
+    const diff = (theirs[i] ?? 0) - (ours[i] ?? 0);
+    if (diff) return diff > 0;
+  }
+  return false;
+}
+
+async function setBadge(last) {
+  const failed = last && !last.ok;
+  const update = last?.ok && last.update;
+  await ext.action.setBadgeText({ text: failed ? "!" : update ? "↑" : "" });
+  await ext.action.setBadgeBackgroundColor({ color: failed ? "#e8590c" : "#1971c2" });
 }
 
 async function sync() {
   const { server, token } = await settings();
   if (!server || !token) return { ok: false, error: "Not connected to YTarr" };
   let last;
+  let update = false;
   try {
+    // Asked first: the version matters even when there are no cookies to send.
+    const hello = await call(server, token, `/api/extension/status?browser=${browserName()}`);
+    update = outdated(hello.extension_version);
     const status = await call(server, token, "/api/extension/cookies", {
       method: "POST",
       body: JSON.stringify({ cookies: await youtubeCookies(), browser: browserName() }),
     });
-    last = { ok: true, at: Date.now(), status };
+    last = { ok: true, at: Date.now(), status, update };
   } catch (e) {
-    last = { ok: false, at: Date.now(), error: e.message, unpaired: e.status === 401 };
+    last = { ok: false, at: Date.now(), error: e.message, unpaired: e.status === 401, update };
   }
   await ext.storage.local.set({ last });
-  await setBadge(last.ok);
+  await setBadge(last);
   return last;
 }
 
@@ -93,21 +111,45 @@ async function ensureAlarm() {
 }
 
 async function pair(server, token) {
-  const status = await call(server, token, "/api/extension/status");
+  const status = await call(server, token, `/api/extension/status?browser=${browserName()}`);
   await ext.storage.local.set({ server, token, last: null });
   await ext.alarms.clear(SYNC);
   await ensureAlarm();
   return { status, last: await sync() };
 }
 
+// A copy downloaded from the Profile page has its connection inside. Use it once: after that the
+// person may have connected with a code instead, or disconnected.
+async function connectFromDownload() {
+  let found;
+  try {
+    found = await (await fetch(ext.runtime.getURL("connection.json"))).json();
+  } catch {
+    return; // a copy without one
+  }
+  const { baked } = await ext.storage.local.get("baked");
+  if (baked === found.token) return;
+  try {
+    await pair(found.server, found.token);
+    await ext.storage.local.remove("connectError");
+  } catch (e) {
+    await ext.storage.local.set({ connectError: e.message });
+    // Refused for good (an old download); anything else is tried again next time.
+    if (e.status !== 401) return;
+  }
+  await ext.storage.local.set({ baked: found.token });
+}
+
 async function forget() {
+  const { baked } = await ext.storage.local.get("baked");
   const { server, token } = await settings();
   if (server && token) {
     await call(server, token, "/api/extension", { method: "DELETE" }).catch(() => {});
   }
   await ext.alarms.clearAll();
   await ext.storage.local.clear();
-  await setBadge(true);
+  if (baked) await ext.storage.local.set({ baked });
+  await setBadge(null);
 }
 
 // ---- videos ----
@@ -207,6 +249,9 @@ ext.contextMenus.onClicked.addListener(async (info, tab) => {
 
 // Page scripts run inside youtube.com, so keep the token out of their reach (Chrome only).
 ext.storage.local.setAccessLevel?.({ accessLevel: "TRUSTED_CONTEXTS" })?.catch(() => {});
+
+// On every start of this script, not only on install: YTarr may have been out of reach then.
+connectFromDownload().catch((e) => console.warn("YTarr: couldn't connect", e));
 
 ext.runtime.onInstalled.addListener(createMenus);
 ext.runtime.onInstalled.addListener(ensureAlarm);

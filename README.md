@@ -304,15 +304,21 @@ is a good idea. Cookies expire; YTarr says so on your profile when they stop wor
 **The YTarr browser extension (easiest).** It keeps YTarr's copy of your YouTube cookies fresh
 on its own: it sends them every 6 hours and whenever you sign in or out of YouTube.
 
-1. On your **Profile**, download the extension and unzip it.
-   - Chrome, Edge, Brave: open `chrome://extensions`, turn on **Developer mode**, choose
-     **Load unpacked** and pick the unzipped folder.
-   - Firefox: open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on** and
-     pick `manifest.json`. Firefox removes temporary add-ons when it restarts, until the
-     extension is published on addons.mozilla.org.
-2. Sign in to YouTube in that browser.
-3. On your Profile, choose **Create a connection code** and copy it. Click the YTarr icon in the
-   toolbar, choose **Connect to YTarr**, paste the code and allow access to your YTarr address.
+On your **Profile**, pick your browser and follow the steps shown there:
+
+1. **Download** the extension. Your copy is already connected to your account, so don't share it.
+2. Unzip it into a folder you'll keep.
+3. Load it: in Chrome, Edge, Brave or Opera, open the extensions page, turn on **Developer mode**,
+   choose **Load unpacked** and pick the folder. In Firefox, open
+   `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on** and pick
+   `manifest.json`. Firefox removes temporary add-ons when it restarts.
+
+The page says when the extension has connected. Sign in to YouTube in that browser to share your
+cookies. One browser is connected at a time: a new copy takes over when it first connects. If the
+extension is installed but disconnected, use **Connect with a code** instead of downloading again.
+
+**Updates.** Extensions loaded this way don't update themselves. When your YTarr has a newer
+version, the icon shows a **↑** badge and its popup links to the download.
 
 **Sending videos from YouTube.** Once connected, the extension can also send videos to YTarr:
 
@@ -324,7 +330,7 @@ on its own: it sends them every 6 hours and whenever you sign in or out of YouTu
 If you're an admin or can manage videos, the video goes to the front of the download queue.
 Otherwise it becomes a request, as if you'd made it on your **Requests** page. To show the
 button's state, the extension asks your YTarr about each video you open; YTarr doesn't store or
-log that. After updating YTarr, download the extension again to get its new version.
+log that.
 
 The Profile page shows when the extension last sent cookies. **Disconnect** (in the extension or
 on the Profile page) stops it; a new code replaces the old one. The extension

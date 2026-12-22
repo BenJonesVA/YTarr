@@ -236,6 +236,8 @@ class User(SQLModel, table=True):
     recs_refreshed_at: datetime | None = Field(default=None, sa_type=UTCDateTime)
     # The YTarr browser extension: sha256 of its token, and when it last sent cookies.
     ext_token_hash: str | None = Field(default=None, unique=True)
+    # The token inside a downloaded copy, which replaces the one above when it is first used.
+    ext_next_hash: str | None = Field(default=None, unique=True)
     ext_browser: str | None = None
     ext_paired_at: datetime | None = Field(default=None, sa_type=UTCDateTime)
     ext_synced_at: datetime | None = Field(default=None, sa_type=UTCDateTime)

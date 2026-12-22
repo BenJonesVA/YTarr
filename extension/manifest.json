@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "YTarr",
   "short_name": "YTarr",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Send YouTube videos to your own YTarr server to download, and keep its copy of your youtube.com cookies fresh.",
   "icons": {
     "16": "icons/icon-16.png",

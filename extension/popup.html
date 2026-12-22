@@ -13,6 +13,11 @@
         <h1>YTarr</h1>
       </header>
 
+      <p id="update" class="notice" hidden>
+        A new version of this extension is available.
+        <a id="update-link" target="_blank" rel="noopener">Get it from YTarr</a>
+      </p>
+
       <section id="video" class="popup-only" hidden>
         <p id="video-title"></p>
         <button id="video-send" class="primary"></button>
@@ -31,6 +36,7 @@
 
       <section id="disconnected" hidden>
         <p class="popup-only">This browser isn't connected to YTarr yet.</p>
+        <p id="connect-error" class="error" hidden></p>
         <button id="open-setup" class="primary popup-only">Connect to YTarr</button>
       </section>
 
@@ -38,7 +44,7 @@
         <h2>Connect this browser</h2>
         <ol>
           <li>Sign in to YouTube in this browser.</li>
-          <li>In YTarr, open your <strong>Profile</strong> and choose <strong>Connect browser extension</strong>.</li>
+          <li>In YTarr, open your <strong>Profile</strong> and choose <strong>Connect with a code</strong>.</li>
           <li>Copy the connection code and paste it here.</li>
         </ol>
         <form id="pair-form">

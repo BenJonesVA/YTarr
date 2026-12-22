@@ -49,10 +49,7 @@ COPY --from=potserver /pot /opt/bgutil-pot
 RUN DENO_DIR=/opt/bgutil-pot/.cache/deno DENO_NO_UPDATE_CHECK=1 \
     deno cache --frozen /opt/bgutil-pot/src/main.ts
 # The browser extension, offered for download on each person's Profile page.
-COPY extension/ /tmp/extension/
-RUN cd /tmp/extension \
- && python -m zipfile -c /app/static/ytarr-extension.zip manifest.json *.js *.html *.css icons \
- && rm -rf /tmp/extension
+COPY extension/ /app/extension/
 
 ENV PATH=/app/.venv/bin:$PATH \
     YTARR_CONFIG_DIR=/config \
@@ -60,6 +57,7 @@ ENV PATH=/app/.venv/bin:$PATH \
     YTARR_STATIC_DIR=/app/static \
     YTARR_POT_SERVER_DIR=/opt/bgutil-pot \
     YTARR_SBOM_DIR=/app/sbom \
+    YTARR_EXTENSION_DIR=/app/extension \
     XDG_CACHE_HOME=/config/cache \
     DENO_DIR=/config/cache/deno \
     HOME=/config/home
