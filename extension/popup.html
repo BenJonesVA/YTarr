@@ -13,11 +13,17 @@
         <h1>YTarr</h1>
       </header>
 
+      <section id="video" class="popup-only" hidden>
+        <p id="video-title"></p>
+        <button id="video-send" class="primary"></button>
+        <p id="video-message" class="muted" hidden></p>
+      </section>
+
       <section id="connected" hidden>
         <p class="muted">Connected to <strong id="server"></strong><span id="user"></span></p>
         <p id="status"></p>
         <div class="row">
-          <button id="sync" class="primary">Send now</button>
+          <button id="sync">Send cookies now</button>
           <button id="settings" class="popup-only">Settings</button>
           <button id="forget" class="setup-only danger">Disconnect</button>
         </div>
@@ -47,8 +53,9 @@
         <p class="muted">
           What it does: every 6 hours, and when you sign in or out of YouTube, it sends this
           browser's youtube.com cookies to your YTarr server, which keeps them encrypted and uses
-          them only to read your Home feed, subscriptions and history. It reads no other site and
-          sends to no one else. Disconnect here or in YTarr at any time.
+          them only to read your Home feed, subscriptions and history. When you open a video on
+          YouTube it asks your YTarr server whether it has that video, and sends the ones you pick
+          to be downloaded. It reads no other site and sends to no one else. Disconnect here or in YTarr at any time.
         </p>
       </footer>
     </main>

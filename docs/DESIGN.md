@@ -224,6 +224,13 @@ folder (`folder_name` column), so nothing moves and Plex doesn't see a new show.
   address is an optional host permission granted at pairing, so the extension can reach the
   server without CORS. Bad tokens are rate-limited in their own bucket, so a stale extension
   can't lock its owner out of the password login.
+  It also sends videos (page button, right-click menu, popup): `POST /api/extension/videos`
+  answers 202 at once and adds the video in the background, because a yt-dlp lookup can take
+  minutes; the extension polls `GET /api/extension/videos/{id}` while the state is `adding`.
+  People with the `videos` permission queue it directly, others file a request. In-flight adds
+  and recent failures are kept in memory only. The page script gets no token: it asks the
+  background script, which accepts pairing and cookie messages only from the extension's own
+  pages. State checks are left out of the access log, since they'd show what people watch.
 - **Notifications** (`services/notify.py`): `Notifier` rows hold an Apprise URL (Fernet
   encrypted, shown through Apprise's privacy mode) and a list of events. `notify.emit` only
   appends to an in-process list, so it is safe inside transactions and from any thread; the

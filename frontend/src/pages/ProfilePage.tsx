@@ -104,7 +104,8 @@ function ExtensionSetup({
     <Stack gap="xs">
       <Text size="sm" c="dimmed">
         It sends your YouTube cookies to YTarr every few hours and whenever you sign in, so they
-        never go stale. It reads no other site.
+        never go stale. It also adds a YTarr button to videos on YouTube, to download or request
+        them. It reads no other site.
       </Text>
       <List type="ordered" size="sm" spacing={6}>
         <List.Item>
@@ -131,7 +132,7 @@ function ExtensionSetup({
               <Text size="sm">
                 Click the YTarr icon in your browser's toolbar (in Chrome it may be under the
                 puzzle-piece menu), choose Connect to YTarr and paste this code. Keep it private: it
-                lets that browser update your YouTube cookies.
+                lets that browser update your YouTube cookies and send videos as you.
               </Text>
               <Group gap="xs" wrap="nowrap">
                 <Code style={{ wordBreak: "break-all" }}>{code}</Code>

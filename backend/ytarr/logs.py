@@ -83,14 +83,16 @@ def setup_logging(level: str = "INFO", json: bool = True) -> None:
     root.setLevel(level.upper())
     for noisy in ("httpx", "httpcore", "apscheduler"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
-    logging.getLogger("uvicorn.access").addFilter(_DropHealthChecks())
+    logging.getLogger("uvicorn.access").addFilter(_DropQuietRequests())
 
 
-class _DropHealthChecks(logging.Filter):
-    """The Docker healthcheck hits /api/health every 30s; keep it out of the logs."""
+class _DropQuietRequests(logging.Filter):
+    """Keep out of the logs: the Docker healthcheck (every 30s), and the browser extension asking
+    about each video a person opens, which would be a record of what they watch."""
 
     def filter(self, record: logging.LogRecord) -> bool:
-        return "/api/health" not in record.getMessage()
+        msg = record.getMessage()
+        return "/api/health" not in msg and "/api/extension/videos/" not in msg
 
 
 def get_logger(name: str | None = None) -> structlog.stdlib.BoundLogger:

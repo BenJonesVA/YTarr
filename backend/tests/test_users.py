@@ -677,6 +677,110 @@ def test_browser_extension(
     assert not friend.delete("/api/me/extension").json()["extension"]["paired"]
 
 
+def test_extension_videos(
+    people: tuple[TestClient, TestClient], two_channels: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from ytarr.services.queue import queue
+
+    async def video_info(op: str, **kw: Any) -> Any:
+        vid = kw["url"].rsplit("=", 1)[1]
+        return {
+            "id": vid,
+            "title": f"Video {vid}",
+            "channel_id": CID,
+            "channel": "Blender",
+            "timestamp": 1_700_000_000,
+            "live_status": "is_live" if vid == "liveliveliv" else "not_live",
+        }
+
+    monkeypatch.setattr("ytarr.services.single.run_op", video_info)
+    monkeypatch.setattr(queue, "wake", lambda: None)
+    admin, friend = people
+    ext = browser(admin)
+    a, f = (
+        {"Authorization": f"Bearer {c.post('/api/me/extension').json()['token']}"} for c in people
+    )
+
+    def state(who: dict[str, str], vid: str) -> dict[str, Any]:
+        r = admin.get(f"/api/extension/videos/{vid}", headers=who)
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    def send(who: dict[str, str], url: str) -> dict[str, Any]:
+        r = admin.post("/api/extension/videos", headers=who, json={"url": url})
+        assert r.status_code == 202, r.text
+        got = r.json()
+        for _ in range(200):
+            if got["state"] != "adding":
+                return got
+            time.sleep(0.01)
+            got = state(who, got["id"])
+        raise AssertionError("still adding")
+
+    assert ext.get("/api/extension/videos/aaaaaaaaaaa").status_code == 401
+    assert ext.post("/api/extension/videos", json={"url": "x"}).status_code == 401
+    assert admin.get("/api/extension/videos/nope", headers=a).status_code == 422
+    bad = admin.post("/api/extension/videos", headers=a, json={"url": "https://example.com/"})
+    assert bad.status_code == 422
+
+    # Someone who manages videos: straight to the front of the queue.
+    s0 = state(a, "aaaaaaaaaaa")
+    assert (s0["state"], s0["can_send"], s0["action"]) == ("none", True, "download")
+    assert send(a, "https://www.youtube.com/shorts/aaaaaaaaaaa")["state"] == "queued"
+    with session_scope() as s:
+        v = s.get(Video, "aaaaaaaaaaa")
+        assert v is not None and v.priority == 10 and v.kind == "short"
+        assert not s.exec(select(ChannelRequest)).all()
+        v.priority = 0
+        s.add(v)
+    assert state(a, "aaaaaaaaaaa")["can_send"]  # further back: can be moved to the front
+    assert not send(a, "https://youtu.be/aaaaaaaaaaa")["can_send"]
+
+    # Anyone else: a request, once.
+    assert state(f, "bbbbbbbbbbb")["action"] == "request"
+    got = send(f, "https://youtu.be/bbbbbbbbbbb")
+    assert got["state"] == "requested" and not got["can_send"]
+    with session_scope() as s:
+        assert s.get(Video, "bbbbbbbbbbb") is None
+    assert send(f, "https://youtu.be/bbbbbbbbbbb")["state"] == "requested"
+    assert state(a, "bbbbbbbbbbb")["state"] == "none"  # it's the friend's request
+    rid = admin.get("/api/requests").json()[0]["id"]
+    admin.post(f"/api/requests/{rid}/decline", json={"note": "too long"})
+    got = send(f, "https://youtu.be/bbbbbbbbbbb")
+    assert got["state"] == "declined" and got["message"] == "too long"
+
+    # Approved, then deleted from the library.
+    send(f, "https://youtu.be/ccccccccccc")
+    rid = next(r["id"] for r in admin.get("/api/requests").json() if r["status"] == "pending")
+    admin.post(f"/api/requests/{rid}/approve")
+    assert state(f, "ccccccccccc")["state"] == "queued"
+    with session_scope() as s:
+        v = s.get(Video, "ccccccccccc")
+        assert v is not None
+        v.status = VideoStatus.DELETED
+        s.add(v)
+    assert state(f, "ccccccccccc")["state"] == "asked"
+    assert send(a, "https://youtu.be/ccccccccccc")["state"] == "queued"
+
+    # With auto-approve the request is queued at once.
+    fid = friend.get("/api/auth/me").json()["id"]
+    admin.patch(f"/api/users/{fid}", json={"auto_approve": True})
+    assert send(f, "https://youtu.be/ddddddddddd")["state"] == "queued"
+
+    # A failure is reported, to that person only, and can be retried.
+    for who in (a, f):
+        got = send(who, "https://youtu.be/liveliveliv")
+        assert got["state"] == "failed" and got["can_send"] and "still live" in got["message"]
+
+    async def broken(op: str, **kw: Any) -> Any:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr("ytarr.services.single.run_op", broken)
+    got = send(a, "https://youtu.be/eeeeeeeeeee")
+    assert got["state"] == "failed" and "boom" not in got["message"]
+    assert state(f, "eeeeeeeeeee")["state"] == "none"
+
+
 # ---- recommendations ----
 
 

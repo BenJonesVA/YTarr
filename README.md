@@ -60,6 +60,8 @@ share Plex with. Everything runs in one Docker container, with no YouTube API ke
 - **Add video** for one-offs: paste a link and YTarr downloads just that video. If you don't have
   its channel, the channel is added without following it, so nothing else downloads until you
   choose **Follow** on its page.
+- A **browser extension** that puts a YTarr button on YouTube's video pages, to download (or
+  request) what you're looking at
 - Follow a **playlist** (Add channel → **Playlist**): a creator's series, a music playlist, or a
   mix of creators. It becomes its own show in Plex, named after the playlist, and videos added to
   it later download too. Videos taken out of it stay on disk.
@@ -312,9 +314,22 @@ on its own: it sends them every 6 hours and whenever you sign in or out of YouTu
 3. On your Profile, choose **Create a connection code** and copy it. Click the YTarr icon in the
    toolbar, choose **Connect to YTarr**, paste the code and allow access to your YTarr address.
 
+**Sending videos from YouTube.** Once connected, the extension can also send videos to YTarr:
+
+- the **YTarr** button beside Like and Share on a video or Short, which also shows whether YTarr
+  already has it
+- right-click any video link on YouTube and choose **Send to YTarr**
+- the YTarr icon in the toolbar, for the video in the current tab
+
+If you're an admin or can manage videos, the video goes to the front of the download queue.
+Otherwise it becomes a request, as if you'd made it on your **Requests** page. To show the
+button's state, the extension asks your YTarr about each video you open; YTarr doesn't store or
+log that. After updating YTarr, download the extension again to get its new version.
+
 The Profile page shows when the extension last sent cookies. **Disconnect** (in the extension or
-on the Profile page) stops it; a new code replaces the old one. The extension reads only
-youtube.com cookies, sends them only to your YTarr, and shows a **!** badge if a send fails.
+on the Profile page) stops it; a new code replaces the old one. The extension
+works only on youtube.com, sends only to your YTarr, and shows a **!** badge if sending cookies
+fails.
 
 **Or upload a `cookies.txt`.** Export youtube.com cookies with an extension such as "Get
 cookies.txt LOCALLY" and upload the file. They last longest if you export them from a private

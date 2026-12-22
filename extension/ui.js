@@ -70,6 +70,59 @@ async function render() {
   }
 }
 
+// ---- the video in the current tab (popup only) ----
+
+const LABELS = {
+  none: { download: "Download this video", request: "Request this video" },
+  adding: "Adding…",
+  queued: "In the queue",
+  downloading: "Downloading",
+  downloaded: "In your library",
+  requested: "Requested",
+  declined: "Request declined",
+  asked: "Already asked for",
+  failed: "Try again",
+  error: "Try again",
+};
+let videoUrl = null;
+
+function showVideo(v) {
+  $("video").hidden = !v;
+  if (!v) return;
+  const label = LABELS[v.state] ?? v.state;
+  $("video-send").textContent = typeof label === "string" ? label : label[v.action];
+  $("video-send").disabled = !v.can_send;
+  $("video-message").textContent = v.message ?? "";
+  $("video-message").hidden = !v.message;
+  $("video-message").className = ["failed", "error"].includes(v.state) ? "error" : "muted";
+}
+
+async function followVideo(type) {
+  let v = await ask(type, { url: videoUrl });
+  showVideo(v);
+  while (v?.state === "adding") {
+    await new Promise((r) => setTimeout(r, 2000));
+    v = await ask("video", { url: videoUrl });
+    showVideo(v);
+  }
+}
+
+async function startVideo() {
+  // The address is only visible for YouTube tabs: the extension has no access to others.
+  const [tab] = await ext.tabs.query({ active: true, currentWindow: true });
+  if (!tab?.url) return;
+  videoUrl = tab.url;
+  $("video-title").textContent = (tab.title ?? "").replace(/^\(\d+\) /, "").replace(/ - YouTube$/, "");
+  await followVideo("video");
+}
+
+$("video-send").addEventListener("click", () => {
+  $("video-send").disabled = true;
+  followVideo("send-video").catch((e) =>
+    showVideo({ state: "error", can_send: true, message: e.message }),
+  );
+});
+
 $("sync").addEventListener("click", async () => {
   const btn = $("sync");
   btn.disabled = true;
@@ -141,3 +194,4 @@ $("pair-form").addEventListener("submit", (ev) => {
 ext.storage.onChanged.addListener(render);
 await render();
 if (mode === "setup") $("code").focus();
+else await startVideo().catch((e) => console.warn("YTarr: couldn't check this video", e));
