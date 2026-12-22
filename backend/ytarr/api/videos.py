@@ -166,6 +166,7 @@ def video_detail(video_id: str, s: Session = Depends(get_session)) -> dict[str, 
         "description": v.description,
         "playable": v.status == VideoStatus.DOWNLOADED and bool(v.file_path),
         "subtitles": _subtitles(v),
+        "container": Path(v.file_path).suffix.lower().lstrip(".") if v.file_path else None,
         "channel_handle": ch.handle if ch else None,
         "channel_has_avatar": bool(ch and ch.has_avatar),
     }
@@ -174,26 +175,39 @@ def video_detail(video_id: str, s: Session = Depends(get_session)) -> dict[str, 
 @router.get("/videos/{video_id}/stream")
 def stream(video_id: str, s: Session = Depends(get_session)) -> FileResponse:
     """The video file. FileResponse answers Range requests, so the player can seek."""
-    v = _video(s, video_id)
+    return stream_response(_video(s, video_id))
+
+
+def stream_response(v: Video, headers: dict[str, str] | None = None) -> FileResponse:
     if v.status != VideoStatus.DOWNLOADED or not v.file_path:
         raise HTTPException(404, "This video isn't downloaded")
     p = _media(v.file_path)
-    return FileResponse(p, media_type=MIME.get(p.suffix.lower(), "application/octet-stream"))
+    return FileResponse(
+        p, media_type=MIME.get(p.suffix.lower(), "application/octet-stream"), headers=headers
+    )
 
 
 @router.get("/videos/{video_id}/thumb", response_model=None)
 def thumb(video_id: str, s: Session = Depends(get_session)) -> Response:
     """The downloaded thumbnail, else YouTube's."""
-    v = s.get(Video, video_id)
+    return thumb_response(s.get(Video, video_id), video_id)
+
+
+def thumb_response(
+    v: Video | None, video_id: str, headers: dict[str, str] | None = None
+) -> Response:
+    headers = headers or {}
     jpg = next((f for f in (v.files if v else []) or [] if f.endswith(".jpg")), None)
     if jpg:
         try:
             return FileResponse(
-                _media(jpg), media_type="image/jpeg", headers={"Cache-Control": "max-age=86400"}
+                _media(jpg),
+                media_type="image/jpeg",
+                headers={"Cache-Control": "max-age=86400", **headers},
             )
         except HTTPException:
             pass
-    return RedirectResponse(f"https://i.ytimg.com/vi/{video_id}/mqdefault.jpg")
+    return RedirectResponse(f"https://i.ytimg.com/vi/{video_id}/mqdefault.jpg", headers=headers)
 
 
 def srt_to_vtt(text: str) -> str:
@@ -203,12 +217,15 @@ def srt_to_vtt(text: str) -> str:
 
 @router.get("/videos/{video_id}/subtitles/{lang}.vtt")
 def subtitles(video_id: str, lang: str, s: Session = Depends(get_session)) -> Response:
-    v = _video(s, video_id)
+    return subtitles_response(_video(s, video_id), lang)
+
+
+def subtitles_response(v: Video, lang: str, headers: dict[str, str] | None = None) -> Response:
     srt = next((f for f in v.files or [] if f.endswith(f".{lang}.srt")), None)
     if not srt:
         raise HTTPException(404, "No subtitles in that language")
     text = _media(srt).read_text("utf-8", errors="replace")
-    return Response(srt_to_vtt(text), media_type="text/vtt")
+    return Response(srt_to_vtt(text), media_type="text/vtt", headers=headers)
 
 
 class ProgressIn(BaseModel):

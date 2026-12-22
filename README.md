@@ -52,6 +52,9 @@ share Plex with. Everything runs in one Docker container, with no YouTube API ke
 - Live progress in the web UI
 - An **Overview** of new and part-watched videos, a **Videos** page with everything you've
   downloaded, and an in-app player with theater mode that resumes where you left off in Plex
+- **Cast** a video to a Chromecast or Google TV from the watch page, with play, pause, seek and
+  subtitles. Your place is kept, and you pick up where the TV stopped. Needs a Chrome-based
+  browser and YTarr on HTTPS; MP4 files only.
 - Each channel's page lists the videos on YouTube that you haven't downloaded, with a
   **Download** button for each (and **Find older videos** for the whole back catalogue)
 - **Add video** for one-offs: paste a link and YTarr downloads just that video. If you don't have

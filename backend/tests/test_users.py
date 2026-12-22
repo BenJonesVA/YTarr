@@ -268,6 +268,11 @@ USER_ROUTES = {
     ("GET", "/api/videos/{video_id}/thumb"),
     ("GET", "/api/videos/{video_id}/subtitles/{lang}.vtt"),
     ("POST", "/api/videos/{video_id}/progress"),  # records nothing for them
+    ("POST", "/api/videos/{video_id}/cast"),
+    # Cast links: the signed token is the only check, since the TV has no session.
+    ("GET", "/api/cast/{token}/stream"),
+    ("GET", "/api/cast/{token}/subtitles/{lang}.vtt"),
+    ("GET", "/api/cast/{token}/thumb"),
     ("GET", "/api/requests"),
     ("POST", "/api/requests"),
     ("DELETE", "/api/requests/{request_id}"),

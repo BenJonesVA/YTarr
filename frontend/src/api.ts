@@ -109,8 +109,20 @@ export interface VideoDetail extends FeedVideo {
   description: string;
   playable: boolean;
   subtitles: string[];
+  container: string | null; // file extension: mp4, mkv, webm
   channel_handle: string | null;
   channel_has_avatar: boolean;
+}
+
+/** Signed links a TV can open without the session cookie, relative to the site's address. */
+export interface CastLink {
+  stream_url: string;
+  content_type: string;
+  thumb_url: string;
+  subtitles: { lang: string; url: string }[];
+  codec: string | null;
+  warning: string | null;
+  expires_in: number;
 }
 
 export interface SearchResult {

@@ -14,6 +14,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from ytarr import __version__, scheduler
 from ytarr.api import (
     auth_routes,
+    cast,
     channels,
     cleanup,
     extension,
@@ -88,8 +89,10 @@ def create_app() -> FastAPI:
         https_only=False,
     )
     for r in (
-        # Before queue_routes: its POST /api/videos/{id}/{action} would swallow /progress.
+        # Before queue_routes: its POST /api/videos/{id}/{action} would swallow /progress
+        # and /cast.
         videos.router,
+        cast.router,
         auth_routes.router,
         channels.router,
         cleanup.router,

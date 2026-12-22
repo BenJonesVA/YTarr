@@ -1,4 +1,5 @@
 import {
+  ActionIcon,
   Alert,
   Anchor,
   Avatar,
@@ -8,28 +9,45 @@ import {
   Center,
   Group,
   Loader,
+  Select,
+  Slider,
   Spoiler,
   Stack,
   Text,
   Title,
+  Tooltip,
 } from "@mantine/core";
 import {
   IconAlertTriangle,
   IconBrandYoutube,
+  IconCast,
+  IconCastOff,
   IconDownload,
   IconPin,
   IconPinnedOff,
+  IconPlayerPauseFilled,
+  IconPlayerPlayFilled,
   IconTrash,
   IconViewportNarrow,
   IconViewportWide,
 } from "@tabler/icons-react";
 import { useHotkeys, useLocalStorage } from "@mantine/hooks";
+import { notifications } from "@mantine/notifications";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
-import { api, type VideoDetail } from "../api";
+import { api, type CastLink, post, type VideoDetail } from "../api";
 import { can, useMe } from "../auth";
+import {
+  type CastState,
+  castPlayOrPause,
+  castSeek,
+  castSubtitles,
+  castVideo,
+  stopCasting,
+  useCast,
+} from "../cast";
 import { ConfirmDelete, useVideoAction } from "../components/VideoActions";
 import { channelAvatarUrl, resolution, thumbUrl } from "../components/VideoCard";
 import { duration } from "../format";
@@ -71,27 +89,148 @@ function useProgressReporter(id: string, enabled: boolean) {
   return { send, tick };
 }
 
-function Player({ v, admin }: { v: VideoDetail; admin: boolean }) {
-  const ref = useRef<HTMLVideoElement>(null);
+const clock = (s: number) => duration(s) || "0:00";
+
+/** Stands in for the player while the video is on the TV. */
+function CastPanel({ v, c }: { v: VideoDetail; c: CastState }) {
+  const [drag, setDrag] = useState<number | null>(null);
+  const [subtitle, setSubtitle] = useState<string | null>("off");
+  const ready = c.duration > 0;
+  return (
+    <Box className={classes.video} pos="relative">
+      <img
+        src={thumbUrl(v.id)}
+        alt=""
+        style={{ width: "100%", height: "100%", objectFit: "cover", opacity: 0.3 }}
+      />
+      <Stack pos="absolute" inset={0} justify="center" align="center" gap="lg" p="lg">
+        <Group gap={8}>
+          <IconCast size={22} />
+          <Text fw={600} fz={18}>
+            Playing on {c.device ?? "your TV"}
+          </Text>
+          {(!ready || c.playerState === "BUFFERING") && <Loader size="xs" />}
+        </Group>
+        <Group gap="sm" w="100%" maw={680} wrap="nowrap">
+          <ActionIcon
+            size={44}
+            radius="xl"
+            variant="white"
+            color="dark"
+            disabled={!ready}
+            onClick={castPlayOrPause}
+            aria-label={c.paused ? "Play" : "Pause"}
+          >
+            {c.paused ? <IconPlayerPlayFilled size={20} /> : <IconPlayerPauseFilled size={20} />}
+          </ActionIcon>
+          <Text fz={13} w={56} ta="right" style={{ fontVariantNumeric: "tabular-nums" }}>
+            {clock(drag ?? c.time)}
+          </Text>
+          <Slider
+            style={{ flex: 1 }}
+            min={0}
+            max={c.duration || 1}
+            step={1}
+            value={Math.min(drag ?? c.time, c.duration || 1)}
+            onChange={setDrag}
+            onChangeEnd={(t) => {
+              castSeek(t);
+              setDrag(null);
+            }}
+            label={clock}
+            disabled={!ready}
+            aria-label="Position"
+          />
+          <Text fz={13} w={56} style={{ fontVariantNumeric: "tabular-nums" }}>
+            {clock(c.duration)}
+          </Text>
+        </Group>
+        {v.subtitles.length > 0 && (
+          <Select
+            size="xs"
+            w={160}
+            aria-label="Subtitles"
+            value={subtitle}
+            allowDeselect={false}
+            data={[
+              { value: "off", label: "Subtitles off" },
+              ...v.subtitles.map((lang) => ({ value: lang, label: `Subtitles: ${lang}` })),
+            ]}
+            onChange={(lang) => {
+              setSubtitle(lang);
+              castSubtitles(!lang || lang === "off" ? null : v.subtitles.indexOf(lang));
+            }}
+          />
+        )}
+      </Stack>
+    </Box>
+  );
+}
+
+function Player({
+  v,
+  admin,
+  videoRef: ref,
+}: {
+  v: VideoDetail;
+  admin: boolean;
+  videoRef: RefObject<HTMLVideoElement | null>;
+}) {
   const [params] = useSearchParams();
   const [failed, setFailed] = useState(false);
   const { send, tick } = useProgressReporter(v.id, admin);
+  const c = useCast();
+  const casting = c.videoId === v.id;
+  const live = useRef<HTMLVideoElement | null>(null); // the element, even after React lets go
+  const resumeAt = useRef<number | null>(null); // where the TV stopped
 
   // Report where we got to when leaving the page.
-  useEffect(() => {
-    const el = ref.current;
-    return () => {
+  useEffect(
+    () => () => {
+      const el = live.current;
       if (el && el.currentTime > 0 && !el.ended) send(el.currentTime, el.duration, true);
+    },
+    [send],
+  );
+
+  // While the TV plays this video, report its progress as the local player would.
+  const remote = useRef({ time: 0, duration: 0 });
+  useEffect(() => {
+    if (!casting) return;
+    if (c.time > 0) remote.current = { time: c.time, duration: c.duration };
+    if (c.playerState === "PLAYING") tick(c.time, c.duration || null);
+  }, [casting, c.time, c.duration, c.playerState, tick]);
+  useEffect(() => {
+    if (casting && c.paused && c.time > 0) send(c.time, c.duration || null);
+  }, [casting, c.paused, c.time, c.duration, send]);
+  // When casting stops (or the page closes), record the TV's place and carry on from it here.
+  useEffect(() => {
+    if (!casting) return;
+    live.current = null; // the local element is gone
+    return () => {
+      const { time, duration: length } = remote.current;
+      remote.current = { time: 0, duration: 0 };
+      if (time <= 0) return;
+      if (length && time >= length - RESUME_SLACK) send(length, length, true);
+      else {
+        send(time, length || null, true);
+        resumeAt.current = time;
+      }
     };
-  }, [send]);
+  }, [casting, send]);
 
   const onLoaded = () => {
     const el = ref.current;
     if (!el) return;
-    const t = Number(params.get("t")) || (admin ? (v.view_offset ?? 0) : 0);
+    live.current = el;
+    const fromTv = resumeAt.current;
+    resumeAt.current = null;
+    const t = fromTv ?? (Number(params.get("t")) || (admin ? (v.view_offset ?? 0) : 0));
     if (t > 0 && t < el.duration - RESUME_SLACK) el.currentTime = t;
+    if (fromTv !== null) el.pause(); // back from the TV: wait to be told to play
   };
 
+  if (casting) return <CastPanel v={v} c={c} />;
   if (failed) {
     return (
       <Box className={classes.video}>
@@ -219,6 +358,9 @@ export function WatchPage() {
   const [theater, setTheater] = useLocalStorage({ key: "ytarr-theater", defaultValue: false });
   const toggleTheater = () => setTheater((t) => !t);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const cast = useCast();
+  const [castBusy, setCastBusy] = useState(false);
   useHotkeys([["t", toggleTheater]]);
   useEffect(() => {
     if (v) document.title = `${v.title} · YTarr`;
@@ -238,11 +380,34 @@ export function WatchPage() {
     return <Alert color="red">{detail.error?.message ?? "Video not found"}</Alert>;
   }
 
+  const casting = cast.videoId === v.id;
+  const castable = v.container === "mp4" || v.container === "webm";
+  const startCast = async () => {
+    setCastBusy(true);
+    try {
+      await castVideo({
+        id: v.id,
+        title: v.title,
+        channel: v.channel_name,
+        startAt: () => videoRef.current?.currentTime ?? 0,
+        link: async () => {
+          const link = await post<CastLink>(`/api/videos/${v.id}/cast`);
+          if (link.warning) notifications.show({ color: "yellow", message: link.warning });
+          return link;
+        },
+      });
+    } catch (e) {
+      notifications.show({ color: "red", message: (e as Error).message });
+    } finally {
+      setCastBusy(false);
+    }
+  };
+
   return (
     <div className={classes.page} data-theater={theater || undefined}>
       <div className={classes.player}>
         {v.playable ? (
-          <Player v={v} admin={admin} />
+          <Player v={v} admin={admin} videoRef={videoRef} />
         ) : (
           <Box className={classes.video} pos="relative">
             <img
@@ -297,6 +462,32 @@ export function WatchPage() {
                 {theater ? "Default view" : "Theater"}
               </Button>
             )}
+            {v.playable &&
+              (casting ? (
+                <Button
+                  variant="default"
+                  radius="xl"
+                  leftSection={<IconCastOff size={16} />}
+                  onClick={stopCasting}
+                >
+                  Stop casting
+                </Button>
+              ) : (
+                cast.devices && (
+                  <Tooltip label="Chromecast can't play MKV files" disabled={castable}>
+                    <Button
+                      variant="default"
+                      radius="xl"
+                      leftSection={<IconCast size={16} />}
+                      loading={castBusy}
+                      data-disabled={!castable || undefined}
+                      onClick={(e) => (castable ? void startCast() : e.preventDefault())}
+                    >
+                      Cast
+                    </Button>
+                  </Tooltip>
+                )
+              ))}
             {mayKeep && v.status === "downloaded" && (
               <Button
                 variant="default"
