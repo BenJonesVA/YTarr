@@ -30,23 +30,7 @@
         <div class="row">
           <button id="sync">Send cookies now</button>
           <button id="settings" class="popup-only">Settings</button>
-          <button id="unshare" class="setup-only" hidden>Stop sharing cookies</button>
           <button id="forget" class="setup-only danger">Disconnect</button>
-        </div>
-        <div id="share" class="setup-only" hidden>
-          <h2>Recommendations from your YouTube account (optional)</h2>
-          <p>
-            If you share your YouTube sign-in, YTarr can suggest channels from your Home feed,
-            subscriptions, liked videos and history. Sending videos works without it.
-          </p>
-          <p>
-            This sends your <strong>youtube.com cookies</strong> to
-            <strong id="share-server"></strong> now, every 6 hours, and when you sign in or out of
-            YouTube. They give access to your YouTube account, so only turn this on if you trust
-            whoever runs that server.
-          </p>
-          <button id="share-on">Share my YouTube cookies</button>
-          <p id="share-error" class="error" hidden></p>
         </div>
       </section>
 
@@ -69,17 +53,6 @@
         </form>
         <p id="pair-error" class="error" hidden></p>
       </section>
-
-      <footer class="setup-only">
-        <p class="muted">
-          What it does: when you open a video on YouTube it asks your YTarr server whether it has
-          that video, and it sends the ones you pick to be downloaded. If cookie sharing is on, it
-          also sends this browser's youtube.com cookies to your YTarr server, every 6 hours and
-          when you sign in or out of YouTube. The server keeps them encrypted and uses them only
-          to read your Home feed, subscriptions, likes and history. It works on no other site and
-          sends to no one else. Disconnect here or in YTarr at any time.
-        </p>
-      </footer>
     </main>
     <script type="module" src="ui.js"></script>
   </body>

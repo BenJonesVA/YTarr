@@ -3,7 +3,7 @@
 Build the upload from `backend/`:
 
 ```
-uv run python -m ytarr.services.extension ytarr-store.zip
+uv run python -m ytarr.services.extension > ytarr-store.zip
 ```
 
 It is the same extension as the Profile page's download, with two differences: no connection inside

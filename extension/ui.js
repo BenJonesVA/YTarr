@@ -1,4 +1,5 @@
-// The popup and the setup tab (same markup; body[data-mode] picks what shows).
+// The popup and the setup tab. Mostly the same markup, and body[data-mode] picks what shows;
+// only the setup tab has the cookie sharing choice.
 
 const ext = globalThis.browser ?? globalThis.chrome;
 const mode = document.body.dataset.mode;
@@ -79,13 +80,15 @@ async function render() {
   $("pair").hidden = !unpaired;
   if (server) {
     $("server").textContent = server;
-    $("share-server").textContent = server;
     const sharing = await ext.permissions.contains(COOKIES);
     $("sync").hidden = !sharing;
-    $("share").hidden = sharing;
-    // Copies downloaded from YTarr always share, so there is nothing to turn off but themselves.
-    const optional = ext.runtime.getManifest().optional_permissions?.includes("cookies");
-    $("unshare").hidden = !(sharing && optional);
+    if (mode === "setup") {
+      $("share-server").textContent = server;
+      $("share").hidden = sharing;
+      // Copies downloaded from YTarr always share, so there is nothing to turn off but themselves.
+      const optional = ext.runtime.getManifest().optional_permissions?.includes("cookies");
+      $("unshare").hidden = !(sharing && optional);
+    }
     showStatus(last, last?.status?.user);
   }
 }
@@ -158,7 +161,7 @@ $("sync").addEventListener("click", async () => {
 });
 
 // The browser asks too, and only from a click.
-$("share-on").addEventListener("click", async () => {
+$("share-on")?.addEventListener("click", async () => {
   const err = $("share-error");
   err.hidden = true;
   try {
@@ -170,7 +173,7 @@ $("share-on").addEventListener("click", async () => {
   await render();
 });
 
-$("unshare").addEventListener("click", async () => {
+$("unshare")?.addEventListener("click", async () => {
   try {
     await ext.permissions.remove(COOKIES);
     await ask("sync");

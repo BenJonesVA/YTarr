@@ -1,6 +1,6 @@
 """Builds the browser extension's download: made for one browser, and already connected.
 
-``python -m ytarr.services.extension OUT.zip`` makes the Chrome Web Store upload instead: the same
+``python -m ytarr.services.extension > OUT.zip`` makes the Chrome Web Store upload instead: the same
 for everyone, connected with a code, and sharing cookies only if the person turns that on.
 """
 
@@ -90,4 +90,4 @@ def _zip(manifest: dict[str, Any], connection: dict[str, str] | None = None) -> 
 
 
 if __name__ == "__main__":
-    Path(sys.argv[1]).write_bytes(build_store_zip())
+    sys.stdout.buffer.write(build_store_zip())

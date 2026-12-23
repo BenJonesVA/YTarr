@@ -229,7 +229,7 @@ folder (`folder_name` column), so nothing moves and Plex doesn't see a new show.
   server without CORS. Bad tokens are rate-limited in their own bucket, so a stale extension
   can't lock its owner out of the password login.
   Sharing cookies is the `cookies` permission itself: required in downloaded copies, optional and
-  off in the Chrome Web Store build (`python -m ytarr.services.extension OUT.zip`, see
+  off in the Chrome Web Store build (`python -m ytarr.services.extension > OUT.zip`, see
   `docs/chrome-web-store.md`), which has no `connection.json` and is connected with a code.
   It also sends videos (page button, right-click menu, popup): `POST /api/extension/videos`
   answers 202 at once and adds the video in the background, because a yt-dlp lookup can take
