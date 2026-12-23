@@ -415,6 +415,17 @@ export function ForYouPage() {
         </Alert>
       )}
 
+      {d.sources.youtube_account && d.sources.youtube_error && (
+        <Alert color="orange" title="Couldn't read your YouTube account">
+          {d.sources.youtube_error} Until it works again, you'll see what YouTube suggested before.
+          Check the connection on your{" "}
+          <Anchor component={Link} to="/profile" inherit>
+            profile
+          </Anchor>
+          .
+        </Alert>
+      )}
+
       <UpNext items={d.up_next} />
 
       <Suggestions channels={d.channels} admin={admin} />

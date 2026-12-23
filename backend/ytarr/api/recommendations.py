@@ -42,6 +42,7 @@ def get_recommendations(
         "next_refresh_allowed": recommend.can_refresh(me),
         "sources": {
             "youtube_account": me.yt_cookies_enc is not None,
+            "youtube_error": me.yt_feed_error,  # why the last read failed, if it did
             "youtube_handle": bool(me.yt_handle or me.yt_channel_id),
             "plex": bool((me.plex_watch or {}).get("channels")),
         },
