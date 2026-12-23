@@ -1082,6 +1082,50 @@ def test_expired_cookies_are_reported(db: Env, net: Net, youtube: FakeYouTube) -
         assert u and u.yt_feed_error and "signed in" in u.yt_feed_error
 
 
+def _recs(uid: int) -> dict[str, list[str]]:
+    with session_scope() as s:
+        rows = s.exec(select(Recommendation).where(Recommendation.user_id == uid)).all()
+        return {r.channel_id: r.reasons for r in rows if not r.dismissed}
+
+
+def test_failed_account_read_keeps_earlier_recommendations(
+    db: Env, net: Net, youtube: FakeYouTube
+) -> None:
+    uid = _seed(net)
+    run(recommend.refresh_one(uid))
+    before = _recs(uid)
+
+    home, youtube.home = youtube.home, []  # signed out
+    for _ in range(2):  # and it stays that way
+        run(recommend.refresh_one(uid))
+        assert _recs(uid) == before
+
+    # Added to YTarr meanwhile: still dropped.
+    with session_scope() as s:
+        s.add(Channel(id=cid(14), name="Delta", folder_name="Delta"))
+    run(recommend.refresh_one(uid))
+    assert _recs(uid) == {k: v for k, v in before.items() if k != cid(14)}
+
+    # Readable again: what YouTube no longer suggests goes.
+    youtube.home = [v for v in home if v["channel_id"] != cid(10)]
+    run(recommend.refresh_one(uid))
+    after = _recs(uid)
+    assert cid(10) not in after and cid(16) in after
+
+
+def test_failed_subscriptions_page_keeps_quiet_channels(
+    db: Env, net: Net, youtube: FakeYouTube
+) -> None:
+    uid = _seed(net)
+    run(recommend.refresh_one(uid))
+    youtube.full_subs_page = False
+    youtube.home = [v for v in youtube.home if v["channel_id"] != cid(10)]
+    run(recommend.refresh_one(uid))
+    recs = _recs(uid)
+    assert recs[cid(16)] == [recommend.SUBSCRIBED]  # Foxtrot: only on the page that failed
+    assert cid(10) not in recs  # the Home feed was read, so its changes count
+
+
 def test_recommendations_api(
     people: tuple[TestClient, TestClient], monkeypatch: pytest.MonkeyPatch
 ) -> None:

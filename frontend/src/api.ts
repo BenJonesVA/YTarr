@@ -689,7 +689,13 @@ export interface Recommendations {
   refreshed_at: string | null;
   refreshing: boolean;
   next_refresh_allowed: string | null;
-  sources: { youtube_account: boolean; youtube_handle: boolean; plex: boolean };
+  sources: {
+    youtube_account: boolean;
+    /** Why their YouTube account couldn't be read last time; older suggestions are kept. */
+    youtube_error: string | null;
+    youtube_handle: boolean;
+    plex: boolean;
+  };
 }
 
 export interface StatsDay {

@@ -47,6 +47,10 @@ log = get_logger(__name__)
 KEEP = 40  # recommendations kept per user
 SUBS_KEEP = 500  # YouTube subscriptions not in YTarr, kept per user
 SUBSCRIBED = "You subscribe on YouTube"
+HOME = "In your YouTube Home feed"
+LIKED = "You liked their videos on YouTube"
+WATCHED = "You watched them on YouTube"
+ACCOUNT_REASONS = (SUBSCRIBED, HOME, LIKED, WATCHED)  # these need the user's cookies
 RESOLVE_MAX = 12  # channel look-ups per refresh (each is a yt-dlp call)
 SEEDS = 3  # most-watched channels mined for related channels
 HISTORY_DAYS = 180
@@ -76,6 +80,8 @@ class Pool:
 
     def __init__(self) -> None:
         self.by_key: dict[str, Cand] = {}
+        # Reasons whose source couldn't be read this time: what they gave before is kept.
+        self.unread: set[str] = set()
 
     def add(
         self,
@@ -172,16 +178,15 @@ async def youtube_account(pool: Pool, cookies: str) -> dict[str, int]:
                 handle=e.get("handle"),
                 name=e.get("channel"),
                 weight=3,
-                reason="In your YouTube Home feed",
+                reason=HOME,
                 video=_video(e),
             )
             counts["home"] += 1
 
     # Every channel they subscribe to (the "All subscriptions" page).
     subscribed: set[str] = set()
-    for e in (
-        await _optional_feed("https://www.youtube.com/feed/channels", SUBS_KEEP, cookies) or []
-    ):
+    channels = await _optional_feed("https://www.youtube.com/feed/channels", SUBS_KEEP, cookies)
+    for e in channels or []:
         if e["kind"] == "channel" and e["channel_id"] not in subscribed:
             subscribed.add(e["channel_id"])
             pool.add(
@@ -194,7 +199,12 @@ async def youtube_account(pool: Pool, cookies: str) -> dict[str, int]:
             )
     # Their recent uploads: sample videos for those channels, and the subscriptions themselves
     # if the full list couldn't be read.
-    for e in await _optional_feed(":ytsubs", 150, cookies) or []:
+    uploads = await _optional_feed(":ytsubs", 150, cookies)
+    # The uploads feed only has channels that posted lately, so it can't stand in for the full
+    # list. An empty list is believed only if there are no uploads either.
+    if channels is None or (not channels and uploads != []):
+        pool.unread.add(SUBSCRIBED)
+    for e in uploads or []:
         if e["kind"] != "video":
             continue
         cid = e.get("channel_id")
@@ -212,25 +222,31 @@ async def youtube_account(pool: Pool, cookies: str) -> dict[str, int]:
             )
     counts["subs"] = len(subscribed)
 
-    for e in await _optional_feed(":ytfav", 200, cookies) or []:
+    likes = await _optional_feed(":ytfav", 200, cookies)
+    if likes is None:
+        pool.unread.add(LIKED)
+    for e in likes or []:
         if e["kind"] == "video":
             pool.add(
                 channel_id=e.get("channel_id"),
                 handle=e.get("handle"),
                 name=e.get("channel"),
                 weight=2.5,
-                reason="You liked their videos on YouTube",
+                reason=LIKED,
                 video=_video(e),
             )
             counts["likes"] += 1
-    for e in await _optional_feed(":ythis", 150, cookies) or []:
+    history = await _optional_feed(":ythis", 150, cookies)
+    if history is None:
+        pool.unread.add(WATCHED)
+    for e in history or []:
         if e["kind"] == "video":
             pool.add(
                 channel_id=e.get("channel_id"),
                 handle=e.get("handle"),
                 name=e.get("channel"),
                 weight=2,
-                reason="You watched them on YouTube",
+                reason=WATCHED,
                 video=_video(e),
             )
             counts["history"] += 1
@@ -413,7 +429,7 @@ def _reason_text(reasons: Counter[str]) -> list[str]:
             break
         if r == SUBSCRIBED:
             continue
-        if r.startswith(("In your YouTube Home", "You watched them", "You liked")) and n > 1:
+        if r in (HOME, WATCHED, LIKED) and n > 1:
             out.append(f"{r} ({_plural(n, 'video')})")
         else:
             out.append(r)
@@ -442,18 +458,30 @@ def save(user_id: int, pool: Pool) -> int:
             r.channel_id: r
             for r in s.exec(select(Recommendation).where(Recommendation.user_id == user_id)).all()
         }
+        # What an unreadable source said last time still stands: {channel id: its reasons}.
+        unread = tuple(pool.unread)
+        stale = {
+            cid: old
+            for cid, r in existing.items()
+            if cid not in excluded and (old := [x for x in r.reasons if x.startswith(unread)])
+        }
         for cid, r in existing.items():
-            if not r.dismissed and cid not in keep:
+            if not r.dismissed and cid not in keep and cid not in stale:
                 s.delete(r)
         now = utcnow()
         for cid, c in keep.items():
             r = existing.get(cid) or Recommendation(user_id=user_id, channel_id=cid)
             r.name, r.handle = c.name, c.handle
             r.thumb_url = c.thumb or r.thumb_url
-            r.score, r.reasons, r.videos = _score(c), _reason_text(c.reasons), c.videos
+            score, reasons, videos = _score(c), _reason_text(c.reasons), c.videos
+            if old := stale.get(cid):
+                score = max(score, r.score)
+                reasons = [*old, *(x for x in reasons if x not in old)][:4]
+                videos = videos or r.videos
+            r.score, r.reasons, r.videos = score, reasons, videos
             r.refreshed_at = now
             s.add(r)
-        return len(keep)
+        return len(keep.keys() | stale.keys())
 
 
 async def refresh_user(user_id: int) -> str:
@@ -478,14 +506,17 @@ async def refresh_user(user_id: int) -> str:
         except Throttled:
             raise
         except FeedAuthError as e:
+            pool.unread.update(ACCOUNT_REASONS)
             _set_feed_state(
                 user_id, f"{e}. Sign in to YouTube again with the extension, or upload new cookies."
             )
             notes.append("YouTube cookies expired")
         except YtdlpError as e:
+            pool.unread.update(ACCOUNT_REASONS)
             _set_feed_state(user_id, e.classified.summary)
             notes.append("YouTube feed failed")
     elif user.yt_cookies_enc:
+        pool.unread.update(ACCOUNT_REASONS)
         _set_feed_state(
             user_id, "Saved cookies can't be read (the secret key changed). Upload again."
         )
@@ -516,7 +547,7 @@ async def refresh_user(user_id: int) -> str:
         affinity[cid] += v
     for c in pool.by_key.values():
         if c.channel_id in have:
-            affinity[c.channel_id] += c.reasons["You watched them on YouTube"] * 0.5
+            affinity[c.channel_id] += c.reasons[WATCHED] * 0.5
     seeds = [have[cid] for cid, _ in affinity.most_common() if cid in have][:SEEDS]
     with session_scope() as s:
         for ch in seeds:
