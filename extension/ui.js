@@ -42,7 +42,10 @@ function showStatus(last, user) {
     el.textContent = "Sending…";
     return;
   }
-  if (last.ok) {
+  if (last.ok && last.cookies === false) {
+    el.className = "ok";
+    el.textContent = "Ready to send videos. Cookie sharing is off.";
+  } else if (last.ok) {
     el.className = "ok";
     el.textContent = `Cookies sent ${ago(last.at)}.`;
     if (last.status?.feed_error) {
@@ -57,6 +60,8 @@ function showStatus(last, user) {
   }
   if (user) $("user").textContent = ` as ${user}`;
 }
+
+const COOKIES = { permissions: ["cookies"] };
 
 async function render() {
   const { server, last, connectError } = await ext.storage.local.get([
@@ -74,6 +79,13 @@ async function render() {
   $("pair").hidden = !unpaired;
   if (server) {
     $("server").textContent = server;
+    $("share-server").textContent = server;
+    const sharing = await ext.permissions.contains(COOKIES);
+    $("sync").hidden = !sharing;
+    $("share").hidden = sharing;
+    // Copies downloaded from YTarr always share, so there is nothing to turn off but themselves.
+    const optional = ext.runtime.getManifest().optional_permissions?.includes("cookies");
+    $("unshare").hidden = !(sharing && optional);
     showStatus(last, last?.status?.user);
   }
 }
@@ -142,6 +154,29 @@ $("sync").addEventListener("click", async () => {
     $("status").textContent = e.message;
   }
   btn.disabled = false;
+  await render();
+});
+
+// The browser asks too, and only from a click.
+$("share-on").addEventListener("click", async () => {
+  const err = $("share-error");
+  err.hidden = true;
+  try {
+    if (await ext.permissions.request(COOKIES)) await ask("sync");
+  } catch (e) {
+    err.textContent = e.message;
+    err.hidden = false;
+  }
+  await render();
+});
+
+$("unshare").addEventListener("click", async () => {
+  try {
+    await ext.permissions.remove(COOKIES);
+    await ask("sync");
+  } catch (e) {
+    $("status").textContent = e.message;
+  }
   await render();
 });
 

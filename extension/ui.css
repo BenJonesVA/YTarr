@@ -38,6 +38,8 @@ button {
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 button.danger { color: #e03131; }
 button:disabled { opacity: 0.6; cursor: default; }
+#share { margin-top: 20px; }
+[hidden] { display: none !important; }
 footer { margin-top: 24px; border-top: 1px solid var(--border); padding-top: 12px; font-size: 13px; }
 .visually-hidden {
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);

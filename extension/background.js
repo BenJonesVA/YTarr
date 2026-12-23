@@ -1,7 +1,10 @@
-// YTarr extension: sends this browser's youtube.com cookies to the person's own YTarr server,
-// so YTarr can read their YouTube Home feed, subscriptions and history for recommendations.
-// It also sends videos they pick on YouTube, to download, and asks YTarr whether it has the video
-// they have open. It reads nothing else, and sends only to the server it was paired with.
+// YTarr extension: sends videos picked on YouTube to the person's own YTarr server, to download,
+// and asks YTarr whether it has the video they have open. If they share their YouTube sign-in, it
+// also sends this browser's youtube.com cookies, so YTarr can read their Home feed, subscriptions,
+// likes and history for recommendations. It reads nothing else, and sends only to that server.
+//
+// Sharing is the "cookies" permission itself: optional in the Chrome Web Store version, granted
+// from the start in copies downloaded from YTarr, whose Profile page says what they do.
 
 const ext = globalThis.browser ?? globalThis.chrome;
 const SYNC = "ytarr-sync"; // every few hours: keeps YTarr's copy fresh as YouTube rotates them
@@ -52,7 +55,11 @@ async function call(server, token, path, init = {}) {
   return body;
 }
 
+const sharesCookies = () => ext.permissions.contains({ permissions: ["cookies"] });
+
 async function youtubeCookies() {
+  // A browser may only add the API when this script next starts; the retry then finds it.
+  if (!ext.cookies) throw new Error("Cookie access isn't ready yet");
   const all = await ext.cookies.getAll({ domain: "youtube.com" });
   return all.map((c) => ({
     domain: c.domain,
@@ -69,6 +76,7 @@ async function youtubeCookies() {
 // Whether YTarr hands out a newer version than this one. Copies loaded by hand never update
 // themselves, so the badge and the popup say so.
 function outdated(offered) {
+  if (ext.runtime.getManifest().update_url) return false; // from a store, which updates it
   const parts = (v) => v.split(".").map(Number);
   const [theirs, ours] = [parts(offered ?? "0"), parts(ext.runtime.getManifest().version)];
   for (let i = 0; i < 4; i++) {
@@ -100,13 +108,16 @@ async function sync({ background = false } = {}) {
   let update = false;
   try {
     // Asked first: the version matters even when there are no cookies to send.
-    const hello = await call(server, token, `/api/extension/status?browser=${browserName()}`);
-    update = outdated(hello.extension_version);
-    const status = await call(server, token, "/api/extension/cookies", {
-      method: "POST",
-      body: JSON.stringify({ cookies: await youtubeCookies(), browser: browserName() }),
-    });
-    last = { ok: true, at: Date.now(), status, update };
+    let status = await call(server, token, `/api/extension/status?browser=${browserName()}`);
+    update = outdated(status.extension_version);
+    const cookies = await sharesCookies();
+    if (cookies) {
+      status = await call(server, token, "/api/extension/cookies", {
+        method: "POST",
+        body: JSON.stringify({ cookies: await youtubeCookies(), browser: browserName() }),
+      });
+    }
+    last = { ok: true, at: Date.now(), status, update, cookies };
   } catch (e) {
     last = { ok: false, at: Date.now(), error: e.message, unpaired: e.status === 401, update };
     if (unreachable(e)) {
@@ -288,7 +299,7 @@ ext.alarms.onAlarm.addListener(async (alarm) => {
   }
 });
 
-ext.cookies.onChanged.addListener(async ({ cookie, cause }) => {
+async function onCookieChanged({ cookie, cause }) {
   // Signing in or out of YouTube: tell YTarr soon (an alarm survives the worker stopping).
   if (cause === "overwrite" || !SIGN_IN_COOKIES.has(cookie.name)) return;
   if (!cookie.domain.endsWith("youtube.com")) return;
@@ -298,7 +309,15 @@ ext.cookies.onChanged.addListener(async ({ cookie, cause }) => {
   } catch (e) {
     console.warn("YTarr: couldn't schedule a send", e);
   }
-});
+}
+
+// The API is missing until sharing is turned on, which can happen while this script runs.
+function watchCookies() {
+  const changed = ext.cookies?.onChanged;
+  if (changed && !changed.hasListener(onCookieChanged)) changed.addListener(onCookieChanged);
+}
+watchCookies();
+ext.permissions.onAdded.addListener(watchCookies);
 
 ext.runtime.onMessage.addListener((msg, sender, reply) => {
   const forPages = {

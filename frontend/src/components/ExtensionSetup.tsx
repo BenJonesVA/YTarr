@@ -272,7 +272,7 @@ export function ExtensionSetup({
             Connected{ext.browser ? ` in ${ext.browser}` : ""} ·{" "}
             {ext.synced_at
               ? `cookies sent ${dayjs(ext.synced_at).fromNow()}`
-              : "sign in to YouTube in that browser to share your cookies"}
+              : "no cookies sent yet: sign in to YouTube there, and check that sharing is on in the extension's settings"}
           </Text>
           <Button variant="default" size="xs" onClick={() => setOpen((o) => !o)}>
             {open ? "Hide steps" : "Update or change browser"}

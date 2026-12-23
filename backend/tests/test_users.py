@@ -704,6 +704,7 @@ def test_extension_download(people: tuple[TestClient, TestClient]) -> None:
     m, c, names = get("chrome")
     assert m["background"] == {"service_worker": "background.js"}
     assert "browser_specific_settings" not in m
+    assert "cookies" in m["permissions"] and "optional_permissions" not in m
     assert m["host_permissions"][-1] == "https://ytarr.example/*"
     assert c["server"] == "https://ytarr.example:8443"
     used = {m["background"]["service_worker"], m["action"]["default_popup"], *m["icons"].values()}
@@ -744,6 +745,18 @@ def test_extension_download(people: tuple[TestClient, TestClient]) -> None:
     ):
         r = friend.post("/api/me/extension/download", json={"browser": "chrome", "server": bad})
         assert r.status_code == 422, bad
+
+
+def test_extension_store_build() -> None:
+    from ytarr.services import extension
+
+    z = zipfile.ZipFile(io.BytesIO(extension.build_store_zip()))
+    m = json.loads(z.read("manifest.json"))
+    assert "connection.json" not in z.namelist()  # the same copy for everyone
+    assert "cookies" not in m["permissions"] and m["optional_permissions"] == ["cookies"]
+    assert m["host_permissions"] == ["*://*.youtube.com/*"]
+    assert "browser_specific_settings" not in m and "scripts" not in m["background"]
+    assert len(m["description"]) <= 132  # the store's limit
 
 
 def test_extension_videos(
