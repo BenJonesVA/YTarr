@@ -127,6 +127,7 @@ async def test_builtin_server_starts_restarts_and_stops(
 
 def test_bundled_server_matches_the_plugin_version() -> None:
     """The plugin refuses a server of another major version; keep both pins in step."""
+    import json
     import re
     from pathlib import Path
 
@@ -136,3 +137,6 @@ def test_bundled_server_matches_the_plugin_version() -> None:
         r'"bgutil-ytdlp-pot-provider==([^"]+)"', (root / "backend/pyproject.toml").read_text()
     )
     assert docker and plugin and docker.group(1) == plugin.group(1)
+    # Our patched copy of the server's npm lockfile has to come from the same release.
+    for name in ("package.json", "package-lock.json"):
+        assert json.loads((root / "pot-server" / name).read_text())["version"] == docker.group(1)

@@ -73,7 +73,8 @@ function fixHint(f: DepFinding, fix: string | null): { user: string; maintainer:
         user: "Fixed by updating YTarr.",
         maintainer: (
           <>
-            Update <Code>BGUTIL_VERSION</Code>, or add an npm override for {f.pkg} {to}
+            Run <Code>npm audit fix --omit=dev --package-lock-only</Code> in{" "}
+            <Code>pot-server</Code> to get {f.pkg} {to}, or update <Code>BGUTIL_VERSION</Code>
           </>
         ),
       };

@@ -12,15 +12,17 @@ RUN npm run build
 # ---- PO token server (bgutil) ----
 # Its npm dependencies, built for the target platform (canvas ships native binaries). Deno in the
 # runtime image runs it. The version must match bgutil-ytdlp-pot-provider in pyproject.toml.
+# pot-server/ holds upstream's package.json and lockfile with vulnerable packages updated; redo it
+# when changing the version (see docs/DESIGN.md).
 FROM node:24-bookworm-slim AS potserver
 ARG BGUTIL_VERSION=2.0.2
 ADD https://github.com/Brainicism/bgutil-ytdlp-pot-provider/archive/refs/tags/${BGUTIL_VERSION}.tar.gz /tmp/bgutil.tar.gz
 RUN mkdir /pot \
  && tar -xzf /tmp/bgutil.tar.gz -C /tmp \
  && cd /tmp/bgutil-ytdlp-pot-provider-${BGUTIL_VERSION}/server \
- && cp -r package.json package-lock.json deno.json deno.lock tsconfig.json src types /pot/ \
- && cd /pot \
- && npm ci --omit=dev --no-audit --no-fund
+ && cp -r deno.json tsconfig.json src types /pot/
+COPY pot-server/package.json pot-server/package-lock.json /pot/
+RUN cd /pot && npm ci --omit=dev --no-audit --no-fund
 
 # ---- Runtime ----
 FROM python:3.13-slim-bookworm
@@ -47,7 +49,7 @@ COPY frontend/package-lock.json /app/sbom/web/package-lock.json
 # The PO token server, with its Deno dependency cache baked in (read-only at runtime).
 COPY --from=potserver /pot /opt/bgutil-pot
 RUN DENO_DIR=/opt/bgutil-pot/.cache/deno DENO_NO_UPDATE_CHECK=1 \
-    deno cache --frozen /opt/bgutil-pot/src/main.ts
+    deno cache --no-lock /opt/bgutil-pot/src/main.ts
 # The browser extension, offered for download on each person's Profile page.
 COPY extension/ /app/extension/
 

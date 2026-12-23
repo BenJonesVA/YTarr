@@ -168,6 +168,7 @@ class PotServer:
         self._proc = await asyncio.create_subprocess_exec(
             deno,
             "run",
+            "--no-lock",  # npm's lockfile decides what's in node_modules
             "--allow-env",
             "--allow-net",
             f"--allow-ffi={modules}",

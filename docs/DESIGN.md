@@ -50,6 +50,14 @@ of another major version; a test keeps the two in step). Settings can point at a
 instead, or turn tokens off (`youtube:fetch_pot=never`). The server's output is never logged,
 because it prints the tokens it mints.
 
+The server's npm packages install from `pot-server/`: upstream's `package.json` and
+`package-lock.json`, with vulnerable packages moved to patched versions, since upstream releases
+can lag behind advisories. When changing `BGUTIL_VERSION`, copy both files again from that
+release's `server/` folder. To pick up fixes, run
+`cd pot-server && npm audit fix --omit=dev --package-lock-only --ignore-scripts`. If a package
+stays vulnerable, look for an `overrides` pin in `package.json` (2.0.2 pinned `basic-ftp`, which we
+removed). Deno's own lockfile isn't used: Deno loads what npm installed.
+
 **Detection is RSS first, listings second.** Polling a channel's feed is cheap and catches new
 uploads quickly. The feed holds only about 15 entries and can't tell Shorts or lives apart, so an
 unknown id triggers a small listing of the channel's `/videos`, `/shorts` and `/streams` tabs. A
