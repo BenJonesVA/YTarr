@@ -6,7 +6,12 @@
 const ext = globalThis.browser ?? globalThis.chrome;
 const SYNC = "ytarr-sync"; // every few hours: keeps YTarr's copy fresh as YouTube rotates them
 const SOON = "ytarr-soon"; // shortly after signing in or out of YouTube
+const RETRY = "ytarr-retry"; // after a send that didn't get through
 const PERIOD_MINUTES = 6 * 60;
+// A send is often due the moment the browser starts, before the network is up. So the first
+// failures are retried without a word, and only then reported (and retried less often).
+const RETRY_MINUTES = [1, 2, 5, 15, 30];
+const QUIET_TRIES = 2;
 const SIGN_IN_COOKIES = new Set(["SID", "__Secure-1PSID", "__Secure-3PSID", "SAPISID"]);
 
 function browserName() {
@@ -80,10 +85,18 @@ async function setBadge(last) {
   await ext.action.setBadgeBackgroundColor({ color: failed ? "#e8590c" : "#1971c2" });
 }
 
-async function sync() {
+// No answer at all, or a proxy answering for a server that is down or restarting.
+function unreachable(e) {
+  return !e.status || [502, 503, 504].includes(e.status);
+}
+
+// `background`: nobody is waiting for the result, so a passing failure can stay quiet.
+async function sync({ background = false } = {}) {
   const { server, token } = await settings();
   if (!server || !token) return { ok: false, error: "Not connected to YTarr" };
+  const { tries = 0 } = await ext.storage.local.get("tries");
   let last;
+  let failures = 0;
   let update = false;
   try {
     // Asked first: the version matters even when there are no cookies to send.
@@ -96,7 +109,16 @@ async function sync() {
     last = { ok: true, at: Date.now(), status, update };
   } catch (e) {
     last = { ok: false, at: Date.now(), error: e.message, unpaired: e.status === 401, update };
+    if (unreachable(e)) {
+      failures = tries + 1;
+      last.retrying = true;
+      const wait = RETRY_MINUTES[Math.min(failures, RETRY_MINUTES.length) - 1];
+      await ext.alarms.create(RETRY, { delayInMinutes: wait });
+    }
   }
+  await ext.storage.local.set({ tries: failures });
+  if (!failures) await ext.alarms.clear(RETRY);
+  if (background && failures && failures <= QUIET_TRIES) return last;
   await ext.storage.local.set({ last });
   await setBadge(last);
   return last;
@@ -258,9 +280,9 @@ ext.runtime.onInstalled.addListener(ensureAlarm);
 ext.runtime.onStartup.addListener(ensureAlarm);
 
 ext.alarms.onAlarm.addListener(async (alarm) => {
-  if (alarm.name !== SYNC && alarm.name !== SOON) return;
+  if (![SYNC, SOON, RETRY].includes(alarm.name)) return;
   try {
-    await sync();
+    await sync({ background: true });
   } catch (e) {
     console.warn("YTarr: sending cookies failed", e);
   }
