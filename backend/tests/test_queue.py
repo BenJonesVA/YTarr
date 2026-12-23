@@ -5,9 +5,11 @@ from pathlib import Path
 import pytest
 
 from tests.conftest import CID
+from ytarr.api.queue_routes import get_queue, ignore_failed, retry_failed
 from ytarr.config import Env
 from ytarr.db.models import Channel, Video, VideoStatus
 from ytarr.db.session import session_scope
+from ytarr.services import videos
 from ytarr.services.queue import DownloadQueue
 from ytarr.services.ytdlp import paused_until
 
@@ -78,3 +80,31 @@ async def test_result_ignored_if_user_changed_status(
         s.add(v)
     await DownloadQueue()._handle(vid, {"type": "error", "message": "HTTP Error 403"}, tmp_path)
     assert _get(vid).status == status
+
+
+def test_ignoring_a_failed_video_takes_it_off_the_failed_list(channel: Channel) -> None:
+    vid = _downloading()
+    with session_scope() as s:
+        v = s.get(Video, vid)
+        v.status, v.error = VideoStatus.FAILED, "Video is private"
+        s.add(v)
+        s.flush()
+        assert [f["id"] for f in get_queue(s)["failed"]] == [vid]
+        videos.apply(s, v, videos.Action.IGNORE)
+        s.flush()
+        assert get_queue(s)["failed"] == []
+        retry_failed(s)  # "Retry all" doesn't bring it back
+    assert _get(vid).status == VideoStatus.IGNORED
+
+
+def test_remove_all_ignores_every_failed_video_and_nothing_else(channel: Channel) -> None:
+    with session_scope() as s:
+        for i in range(105):  # more than the page lists
+            s.add(Video(id=f"f{i:010}", channel_id=CID, title="T", status=VideoStatus.FAILED))
+        s.add(Video(id="qqqqqqqqqqq", channel_id=CID, title="T", status=VideoStatus.QUEUED))
+    with session_scope() as s:
+        assert ignore_failed(s) == {"ignored": 105}
+        assert get_queue(s)["failed"] == []
+        assert ignore_failed(s) == {"ignored": 0}
+    assert _get("f0000000104").status == VideoStatus.IGNORED
+    assert _get("qqqqqqqqqqq").status == VideoStatus.QUEUED
