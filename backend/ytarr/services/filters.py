@@ -8,6 +8,8 @@ from functools import lru_cache
 
 from ytarr.db.models import VideoKind
 
+MEMBERS_ONLY = "members only"
+
 
 class InvalidPattern(ValueError):
     pass
@@ -34,10 +36,15 @@ class FilterSettings:
     title_exclude: str | None = None
     min_minutes: int | None = None  # None or 0: no limit
     max_minutes: int | None = None
+    member: bool = False  # a member of the channel, so its members-only videos can be fetched
 
 
 def skip_reason(
-    title: str, kind: VideoKind, f: FilterSettings, duration: int | None = None
+    title: str,
+    kind: VideoKind,
+    f: FilterSettings,
+    duration: int | None = None,
+    members_only: bool = False,
 ) -> str | None:
     """None if the video passes, else a short human-readable reason.
 
@@ -45,6 +52,8 @@ def skip_reason(
     length isn't known yet."""
     if kind == VideoKind.UPCOMING:
         return "upcoming"
+    if members_only and not f.member:
+        return MEMBERS_ONLY
     if kind == VideoKind.SHORT and not f.include_shorts:
         return "short"
     if kind == VideoKind.LIVE and not f.include_lives:

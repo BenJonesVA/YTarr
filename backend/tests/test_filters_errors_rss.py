@@ -55,7 +55,7 @@ def test_invalid_regex() -> None:
         ),
         (
             "ERROR: [youtube] x: Join this channel to get access to members-only content",
-            ErrorKind.PERMANENT,
+            ErrorKind.MEMBERS_ONLY,
         ),
         ("ERROR: [youtube] x: This video is unavailable", ErrorKind.PERMANENT),
         ("ERROR: [youtube] x: Premieres in 2 hours", ErrorKind.UPCOMING),

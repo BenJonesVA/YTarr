@@ -95,6 +95,9 @@ class Channel(SQLModel, table=True):
     backfill_mode: BackfillMode = BackfillMode.NONE
     backfill_value: str | None = None  # N for last_n, ISO date for since
 
+    # You pay for this channel's membership (and the cookies are from that account). When False,
+    # its members-only videos are skipped.
+    member: bool = False
     paused: bool = False
     # False for a channel added only for one-off videos: never checked for new uploads.
     followed: bool = True
@@ -126,6 +129,7 @@ class Video(SQLModel, table=True):
     kind: VideoKind = VideoKind.VIDEO
     status: VideoStatus = Field(default=VideoStatus.DISCOVERED, index=True)
     skip_reason: str | None = None
+    members_only: bool = False  # as marked in the last listing; some are made public later
 
     season: int | None = None
     episode: int | None = None
