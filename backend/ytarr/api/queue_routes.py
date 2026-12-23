@@ -197,6 +197,18 @@ def retry_failed(s: Session = Depends(get_session)) -> dict[str, int]:
     return {"requeued": len(rows)}
 
 
+@router.post("/queue/ignore-failed", dependencies=[Depends(require_perm(Perm.VIDEOS))])
+def ignore_failed(s: Session = Depends(get_session)) -> dict[str, int]:
+    """Clear the failed list: every failed video is ignored, not only those the page shows."""
+    rows = s.exec(select(Video).where(Video.status == VideoStatus.FAILED)).all()
+    for v in rows:
+        videos.apply(s, v, videos.Action.IGNORE, log=False)
+    if rows:
+        activity.record(s, "video", f"Ignored {len(rows)} failed video(s)")
+    s.commit()
+    return {"ignored": len(rows)}
+
+
 @router.get("/events")
 async def events(request: Request) -> StreamingResponse:
     async def stream() -> AsyncIterator[str]:

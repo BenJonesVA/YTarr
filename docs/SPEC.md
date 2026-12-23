@@ -110,7 +110,7 @@ upload dates.
 - **Channel page:** videos list with status (downloaded / queued / skipped / failed) and actions
   (download now, re-download, delete, ignore).
 - **Queue / Activity:** current downloads with progress, recent history, failures with error text
-  and a retry button.
+  and buttons to retry or remove (ignore) them.
 - **Settings:** paths, defaults, intervals, Plex URL/token, cookies, yt-dlp version and update button.
 - **Health:** last successful poll, disk space, yt-dlp version, Plex connectivity.
 

@@ -4,6 +4,7 @@ import {
   Button,
   Card,
   Group,
+  Modal,
   Progress as ProgressBar,
   Stack,
   Table,
@@ -11,11 +12,15 @@ import {
   Text,
   Title,
 } from "@mantine/core";
+import { useDisclosure } from "@mantine/hooks";
+import { notifications } from "@mantine/notifications";
 import { IconAlertTriangle } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router";
 import { api, post, type Progress, type QueueState, type Video } from "../api";
+import { useCan } from "../auth";
 import { useLiveProgress } from "../components/Layout";
+import { useVideoAction } from "../components/VideoActions";
 import { ago, bytes, date, eta } from "../format";
 
 function ActiveDownload({ p }: { p: Progress }) {
@@ -46,6 +51,8 @@ function ActiveDownload({ p }: { p: Progress }) {
 
 function VideoTable({ rows, when }: { rows: Video[]; when: "queued" | "failed" | "recent" }) {
   const qc = useQueryClient();
+  const act = useVideoAction();
+  const mayAct = useCan("videos");
   const retry = useMutation({
     mutationFn: (id: string) => post(`/api/videos/${id}/download`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["queue"] }),
@@ -94,11 +101,25 @@ function VideoTable({ rows, when }: { rows: Video[]; when: "queued" | "failed" |
                   </Text>
                 ) : null}
               </Table.Td>
-              <Table.Td w={90}>
+              <Table.Td w={when === "failed" ? 180 : 90}>
                 {when === "failed" && (
-                  <Button size="xs" variant="light" onClick={() => retry.mutate(v.id)}>
-                    Retry
-                  </Button>
+                  <Group gap="xs" justify="flex-end" wrap="nowrap">
+                    <Button size="xs" variant="light" onClick={() => retry.mutate(v.id)}>
+                      Retry
+                    </Button>
+                    {mayAct && (
+                      <Button
+                        size="xs"
+                        variant="subtle"
+                        color="gray"
+                        title="Ignore this video: it leaves this list and is never downloaded automatically"
+                        disabled={act.isPending}
+                        onClick={() => act.mutate({ ids: [v.id], action: "ignore" })}
+                      >
+                        Remove
+                      </Button>
+                    )}
+                  </Group>
                 )}
               </Table.Td>
             </Table.Tr>
@@ -121,6 +142,19 @@ export function QueuePage() {
   const retryAll = useMutation({
     mutationFn: () => post("/api/queue/retry-failed"),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["queue"] }),
+  });
+  const mayAct = useCan("videos");
+  const [confirming, confirm] = useDisclosure(false);
+  const removeAll = useMutation({
+    mutationFn: () => post<{ ignored: number }>("/api/queue/ignore-failed"),
+    onSuccess: (r) => {
+      confirm.close();
+      qc.invalidateQueries({ queryKey: ["queue"] });
+      qc.invalidateQueries({ queryKey: ["videos"] });
+      qc.invalidateQueries({ queryKey: ["channels"] });
+      notifications.show({ color: "teal", message: `Removed ${r.ignored} failed video(s)` });
+    },
+    onError: (e) => notifications.show({ color: "red", message: (e as Error).message }),
   });
   const clearThrottle = useMutation({
     mutationFn: () => post("/api/system/throttle/clear"),
@@ -189,9 +223,16 @@ export function QueuePage() {
         </Tabs.Panel>
         <Tabs.Panel value="failed" pt="sm">
           {(q?.failed.length ?? 0) > 0 && (
-            <Button size="xs" variant="light" mb="sm" onClick={() => retryAll.mutate()}>
-              Retry all
-            </Button>
+            <Group gap="xs" mb="sm">
+              <Button size="xs" variant="light" onClick={() => retryAll.mutate()}>
+                Retry all
+              </Button>
+              {mayAct && (
+                <Button size="xs" variant="subtle" color="gray" onClick={confirm.open}>
+                  Remove all
+                </Button>
+              )}
+            </Group>
           )}
           <VideoTable rows={q?.failed ?? []} when="failed" />
         </Tabs.Panel>
@@ -199,6 +240,22 @@ export function QueuePage() {
           <VideoTable rows={q?.recent ?? []} when="recent" />
         </Tabs.Panel>
       </Tabs>
+      <Modal opened={confirming} onClose={confirm.close} title="Remove all failed videos?">
+        <Stack>
+          <Text size="sm">
+            They'll be ignored: YTarr won't download them automatically. You can still download one
+            from its channel page.
+          </Text>
+          <Group justify="flex-end">
+            <Button variant="default" onClick={confirm.close}>
+              Cancel
+            </Button>
+            <Button color="red" loading={removeAll.isPending} onClick={() => removeAll.mutate()}>
+              Remove all
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
     </Stack>
   );
 }
