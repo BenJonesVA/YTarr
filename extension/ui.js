@@ -53,7 +53,7 @@ function showStatus(last, user) {
     el.className = "error";
     el.textContent = last.unpaired
       ? "YTarr disconnected this browser. Make a new code in YTarr and connect again."
-      : `Last try ${ago(last.at)}: ${last.error}`;
+      : `Last try ${ago(last.at)}: ${last.error}${last.retrying ? ". Trying again soon." : ""}`;
   }
   if (user) $("user").textContent = ` as ${user}`;
 }
