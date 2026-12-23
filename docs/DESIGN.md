@@ -70,6 +70,9 @@ missed.
 - **Later syncs:** a newly seen video is queued if it passes the filters (Shorts, lives, title
   regexes).
 - **Premieres and upcoming lives:** these are re-checked and queued once released.
+- **Members-only videos:** skipped unless the channel's `member` option is on. Listings mark
+  most of them, so no download is attempted; one the listing missed is skipped when its first
+  attempt fails. If a later listing shows a marked video as public, it is re-evaluated.
 - **Deleted or ignored videos:** never queued again automatically. Rows are never removed, so the
   table works as the download archive.
 
@@ -99,7 +102,9 @@ lists one channel at a time, a few seconds apart.
 **Failures are classified, not just retried.** Each failure is sorted into one of these groups:
 - **Bot check / 429:** pauses *all* YouTube traffic (1 h, doubling, at most 24 h). It's per IP, so
   hammering it only makes things worse.
-- **Private / removed / members-only / geo-blocked:** fails immediately.
+- **Private / removed / geo-blocked:** fails immediately.
+- **Members-only:** skipped, unless the channel is marked as one you're a member of or someone
+  asked for the video by hand; then it fails immediately.
 - **Upcoming or live:** retried later at no cost to the video.
 - **Anything else:** retried after 5 m, 20 m, 80 m and so on, up to 5 attempts.
 

@@ -37,11 +37,12 @@ share Plex with. Everything runs in one Docker container, with no YouTube API ke
   proof-of-origin tokens
 - Tells you when a new YTarr release is out
 - Optional cookies file for age-restricted or members-only videos
+- Members-only videos are skipped unless you turn on "I'm a member" for that channel
 - Skip videos by title (regex) or length, e.g. leave out multi-hour stream recordings
 - SponsorBlock: mark sponsor, self-promo and other segments as chapters, or cut them out of the
   file
 - Per-channel overrides of the global defaults: quality, container, Shorts, livestreams, title
-  and length filters, SponsorBlock, backfill, paused. After a change YTarr previews what it would mean for videos it has
+  and length filters, SponsorBlock, channel membership, backfill, paused. After a change YTarr previews what it would mean for videos it has
   already found (queue these, unqueue those) and applies it only if you confirm.
 - Per-video actions, one at a time or in bulk: download now, re-download (the old file stays
   until the new one lands), delete the file, ignore

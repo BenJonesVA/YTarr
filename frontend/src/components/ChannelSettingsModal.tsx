@@ -40,6 +40,7 @@ interface Form {
   min_minutes: string;
   max_minutes: string;
   sponsorblock: string;
+  member: boolean;
   paused: boolean;
   backfill: Backfill;
 }
@@ -57,13 +58,14 @@ function fromChannel(c: Channel): Form {
     min_minutes: c.min_minutes === null ? "" : String(c.min_minutes),
     max_minutes: c.max_minutes === null ? "" : String(c.max_minutes),
     sponsorblock: c.sponsorblock ?? DEFAULT,
+    member: c.member,
     paused: c.paused,
     backfill: backfillFrom(c.backfill_mode, c.backfill_value),
   };
 }
 
 function toPatch(f: Form, c: Channel): Record<string, unknown> {
-  const body: Record<string, unknown> = { paused: f.paused };
+  const body: Record<string, unknown> = { member: f.member, paused: f.paused };
   const clear: string[] = [];
   const pick = (key: string, value: string, parse: (v: string) => unknown) => {
     if (value === DEFAULT || value === "") clear.push(key);
@@ -331,6 +333,16 @@ export function ChannelSettingsModal({
             playlist={channel.kind === "playlist"}
           />
           <Divider />
+          <Switch
+            label={
+              channel.kind === "playlist"
+                ? "I'm a member of the channels in this playlist"
+                : "I'm a member of this channel"
+            }
+            description="Off: members-only videos are skipped. On: YTarr downloads them, which needs cookies from the member account on the Settings page."
+            checked={form.member}
+            onChange={(e) => set("member", e.currentTarget.checked)}
+          />
           <Switch
             label="Paused"
             description="Don't check this channel for new uploads or download its queued videos."

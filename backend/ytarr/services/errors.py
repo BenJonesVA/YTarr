@@ -10,7 +10,8 @@ from enum import StrEnum
 
 class ErrorKind(StrEnum):
     THROTTLED = "throttled"  # bot check / 429: back off ALL YouTube traffic (it's per IP)
-    PERMANENT = "permanent"  # retrying won't help (private, removed, members-only, geo...)
+    PERMANENT = "permanent"  # retrying won't help (private, removed, geo...)
+    MEMBERS_ONLY = "members_only"  # permanent too, but expected when not a member: skipped
     UPCOMING = "upcoming"  # premiere / live not started yet: try again later, no penalty
     LIVE_NOW = "live_now"  # currently live: wait for the VOD
     TRANSIENT = "transient"  # network, 403 mid-stream, ffmpeg hiccup: retry with backoff
@@ -49,7 +50,7 @@ _RULES: list[tuple[re.Pattern[str], ErrorKind, str]] = [
     (re.compile(r"Private video", re.I), ErrorKind.PERMANENT, "Private video"),
     (
         re.compile(r"members[- ]only|Join this channel", re.I),
-        ErrorKind.PERMANENT,
+        ErrorKind.MEMBERS_ONLY,
         "Members-only video (needs cookies from a member account)",
     ),
     (

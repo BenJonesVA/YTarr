@@ -24,6 +24,7 @@ from ytarr.services import activity, hub, library, naming, notify, pot
 from ytarr.services import settings as settings_svc
 from ytarr.services.channels import effective
 from ytarr.services.errors import MAX_ATTEMPTS, ErrorKind, classify, retry_delay
+from ytarr.services.filters import MEMBERS_ONLY
 from ytarr.services.ytdlp import (
     paused_until,
     private_cookies,
@@ -281,6 +282,8 @@ class DownloadQueue:
                 self._requeue(video_id, utcnow() + timedelta(hours=1), note=c.summary)
             elif c.kind == ErrorKind.DISK:
                 self._requeue(video_id, utcnow() + timedelta(minutes=30), note=c.summary)
+            elif c.kind == ErrorKind.MEMBERS_ONLY and self._skip_members_only(video_id):
+                pass
             else:
                 self._fail(video_id, c.summary, c.kind)
         with session_scope() as s:
@@ -349,6 +352,28 @@ class DownloadQueue:
                     v.kind = kind
                 s.add(v)
 
+    def _skip_members_only(self, video_id: str) -> bool:
+        """Skip a members-only video the listing didn't mark, if you aren't a member. One that
+        someone asked for by hand fails instead, so they see why it didn't arrive."""
+        with session_scope() as s:
+            v = s.get(Video, video_id)
+            if not v or v.status != VideoStatus.DOWNLOADING or v.priority > 0 or _has_file(v):
+                return False
+            ch = s.get(Channel, v.channel_id)
+            if ch is None or ch.member:
+                return False
+            v.status, v.skip_reason = VideoStatus.SKIPPED, MEMBERS_ONLY
+            v.attempts, v.next_attempt_at, v.error = 0, None, None
+            s.add(v)
+            activity.record(
+                s,
+                "download",
+                f"Skipped {v.title}: it's for channel members only",
+                channel_id=v.channel_id,
+                video_id=v.id,
+            )
+            return True
+
     def _fail(self, video_id: str, summary: str, kind: ErrorKind) -> None:
         with session_scope() as s:
             v = s.get(Video, video_id)
@@ -356,7 +381,9 @@ class DownloadQueue:
                 return
             v.attempts += 1
             v.error = summary
-            if (kind == ErrorKind.PERMANENT or v.attempts >= MAX_ATTEMPTS) and _has_file(v):
+            permanent = kind in (ErrorKind.PERMANENT, ErrorKind.MEMBERS_ONLY)
+            give_up = permanent or v.attempts >= MAX_ATTEMPTS
+            if give_up and _has_file(v):
                 # A failed re-download: the old copy is still there, so keep it.
                 v.status, v.next_attempt_at = VideoStatus.DOWNLOADED, None
                 v.error = f"Re-download failed: {summary}"
@@ -368,7 +395,7 @@ class DownloadQueue:
                     channel_id=v.channel_id,
                     video_id=v.id,
                 )
-            elif kind == ErrorKind.PERMANENT or v.attempts >= MAX_ATTEMPTS:
+            elif give_up:
                 v.status, v.next_attempt_at = VideoStatus.FAILED, None
                 activity.record(
                     s,

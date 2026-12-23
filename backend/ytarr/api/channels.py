@@ -70,6 +70,7 @@ OVERRIDES = (
 
 class ChannelPatch(BaseModel):
     paused: bool | None = None
+    member: bool | None = None
     followed: bool | None = None
     max_height: int | None = Field(None, ge=144, le=4320)
     container: str | None = Field(None, pattern="^(mp4|mkv)$")

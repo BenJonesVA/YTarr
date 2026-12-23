@@ -26,7 +26,7 @@ from ytarr.db.session import session_scope
 from ytarr.logs import get_logger
 from ytarr.services import activity, library, naming
 from ytarr.services import settings as settings_svc
-from ytarr.services.filters import FilterSettings, skip_reason
+from ytarr.services.filters import MEMBERS_ONLY, FilterSettings, skip_reason
 from ytarr.services.settings import AppSettings
 from ytarr.services.youtube_urls import (
     is_channel_id,
@@ -71,6 +71,7 @@ def effective(channel: Channel, app: AppSettings) -> Effective:
             title_exclude=channel.title_exclude or app.title_exclude,
             min_minutes=pick(channel.min_minutes, app.min_minutes),
             max_minutes=pick(channel.max_minutes, app.max_minutes),
+            member=channel.member,
         ),
         sponsorblock=pick(channel.sponsorblock, app.sponsorblock),
     )
@@ -381,7 +382,9 @@ def ingest(
     """Create/update Video rows from tab listings. Returns how many were newly queued.
 
     Existing rows keep their status, except videos skipped as 'upcoming' which are
-    re-evaluated once they are released. Deleted/ignored videos are never touched.
+    re-evaluated once they are released, and members-only ones that were made public.
+    Automatically queued videos that turn out to be members-only are skipped unless you're a
+    member. Deleted/ignored videos are never touched.
     With ``defer_backfill`` new videos are skipped as 'before subscription' so that
     ``apply_changes`` can decide afterwards."""
     ch = s.get(Channel, channel_id)
@@ -401,6 +404,7 @@ def ingest(
     playlist = ch.kind == SourceKind.PLAYLIST
     for vid, (tab, e) in seen.items():
         kind = _entry_kind(tab, e)
+        members_only = e.get("availability") == "subscriber_only"
         v = existing.get(vid)
         if v is not None and v.channel_id != channel_id:
             if not (playlist and _claimable(v)):
@@ -411,17 +415,40 @@ def ingest(
         if v is not None:
             v.title = e.get("title") or v.title
             v.duration = e.get("duration") or v.duration
+            # Only a mark from an earlier listing can be lifted: a video that was skipped because
+            # its download failed as members-only was never marked, and would just fail again.
+            made_public = v.members_only and not members_only and not defer_backfill
+            if members_only or made_public:
+                v.members_only = members_only
             if (
                 v.status == VideoStatus.SKIPPED
                 and v.skip_reason == "upcoming"
                 and kind != VideoKind.UPCOMING
             ):
                 v.kind = kind
-                reason = skip_reason(v.title, kind, eff.filters, v.duration)
+                reason = skip_reason(v.title, kind, eff.filters, v.duration, v.members_only)
                 v.status, v.skip_reason = (
                     (VideoStatus.SKIPPED, reason) if reason else (VideoStatus.QUEUED, None)
                 )
                 queued += v.status == VideoStatus.QUEUED
+            elif made_public and v.status == VideoStatus.SKIPPED and v.skip_reason == MEMBERS_ONLY:
+                v.kind = kind
+                reason = skip_reason(v.title, kind, eff.filters, v.duration)
+                if reason is None and v.backlog and not _backfill_covers(ch, v):
+                    reason = BEFORE_SUB
+                v.status, v.skip_reason = (
+                    (VideoStatus.SKIPPED, reason) if reason else (VideoStatus.QUEUED, None)
+                )
+                queued += v.status == VideoStatus.QUEUED
+            elif (
+                v.members_only
+                and not ch.member
+                and v.status == VideoStatus.QUEUED
+                and v.priority == 0
+            ):
+                v.kind = kind
+                v.status, v.skip_reason = VideoStatus.SKIPPED, MEMBERS_ONLY
+                v.next_attempt_at, v.error = None, None
             elif v.status in (VideoStatus.SKIPPED, VideoStatus.QUEUED, VideoStatus.DISCOVERED):
                 v.kind = kind
             s.add(v)
@@ -434,8 +461,9 @@ def ingest(
             duration=e.get("duration"),
             published_at=_entry_published(e),
             backlog=initial or defer_backfill,
+            members_only=members_only,
         )
-        reason = skip_reason(v.title, kind, eff.filters, v.duration)
+        reason = skip_reason(v.title, kind, eff.filters, v.duration, members_only)
         if reason:
             v.status, v.skip_reason = VideoStatus.SKIPPED, reason
         elif defer_backfill:
@@ -462,6 +490,14 @@ def _claimable(v: Video) -> bool:
     )
 
 
+def _backfill_covers(ch: Channel, v: Video) -> bool:
+    """Whether the backfill setting wants this older video by itself. "Latest N" ranks videos
+    against each other, so it is left to ``plan_changes``."""
+    if ch.backfill_mode == BackfillMode.SINCE and ch.backfill_value and v.published_at:
+        return v.published_at.date() >= date.fromisoformat(ch.backfill_value)
+    return ch.backfill_mode == BackfillMode.ALL
+
+
 def _apply_backfill(ch: Channel, candidates: list[Video]) -> int:
     epoch = datetime.min.replace(tzinfo=UTC)
     candidates.sort(key=lambda v: v.published_at or epoch, reverse=True)
@@ -485,7 +521,15 @@ def _apply_backfill(ch: Channel, candidates: list[Video]) -> int:
 # ---- re-applying settings to videos we already know about ----
 
 BEFORE_SUB = "before subscription"
-FILTER_REASONS = {"short", "livestream", "title filter", "too short", "too long", BEFORE_SUB}
+FILTER_REASONS = {
+    "short",
+    "livestream",
+    "title filter",
+    "too short",
+    "too long",
+    MEMBERS_ONLY,
+    BEFORE_SUB,
+}
 
 
 @dataclass
@@ -523,7 +567,9 @@ def plan_changes(s: Session, channel_id: str) -> list[Change]:
     rank = 0  # position among videos that pass the filters, newest first
     changes: list[Change] = []
     for v in rows:
-        reason = skip_reason(v.title, v.kind, eff.filters, v.duration)
+        # The reason alone marks videos only found out to be members-only by trying them.
+        members_only = v.members_only or v.skip_reason == MEMBERS_ONLY
+        reason = skip_reason(v.title, v.kind, eff.filters, v.duration, members_only)
         if reason is None:
             rank += 1
         if v.status == VideoStatus.DOWNLOADED or reason == "upcoming":

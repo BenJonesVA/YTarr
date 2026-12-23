@@ -39,6 +39,8 @@ export interface Channel {
   sponsorblock: SponsorBlockMode | null;
   backfill_mode: BackfillMode;
   backfill_value: string | null;
+  /** You're a member of the channel; if not, its members-only videos are skipped. */
+  member: boolean;
   paused: boolean;
   followed: boolean;
   terminated: boolean;
@@ -72,6 +74,7 @@ export interface Video {
   kind: "video" | "short" | "live" | "upcoming";
   status: VideoStatus;
   skip_reason: string | null;
+  members_only: boolean;
   season: number | null;
   episode: number | null;
   file_path: string | null;
