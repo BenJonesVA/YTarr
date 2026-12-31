@@ -53,6 +53,8 @@ share Plex with. Everything runs in one Docker container, with no YouTube API ke
 - Live progress in the web UI
 - An **Overview** of new and part-watched videos, a **Videos** page with everything you've
   downloaded, and an in-app player with theater mode that resumes where you left off in Plex
+- The sidebar slides out of the way while you watch; move to the left edge to bring it back, or
+  pin it to keep it open
 - **Cast** a video to a Chromecast or Google TV from the watch page, with play, pause, seek and
   subtitles. Your place is kept, and you pick up where the TV stopped. Needs a Chrome-based
   browser and YTarr on HTTPS; MP4 files only.

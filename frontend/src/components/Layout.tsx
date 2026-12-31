@@ -1,4 +1,5 @@
 import {
+  ActionIcon,
   AppShell,
   Avatar,
   Badge,
@@ -9,12 +10,14 @@ import {
   ScrollArea,
   Stack,
   Text,
+  Tooltip,
 } from "@mantine/core";
-import { useDisclosure, useMediaQuery } from "@mantine/hooks";
+import { useDisclosure, useLocalStorage, useMediaQuery } from "@mantine/hooks";
 import {
   IconActivity,
   IconBell,
   IconChartBar,
+  IconChevronRight,
   IconDownload,
   IconInbox,
   IconSparkles,
@@ -24,6 +27,8 @@ import {
   IconHome,
   IconHourglass,
   IconLayoutGrid,
+  IconPin,
+  IconPinnedOff,
   IconPlayerPlay,
   IconLogout,
   IconDeviceTv,
@@ -31,7 +36,7 @@ import {
   IconVideo,
 } from "@tabler/icons-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { createContext, useContext } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { NavLink as RouterLink, Outlet, useLocation } from "react-router";
 import { api, post, type Progress, type QueueState } from "../api";
 import { can, useMe } from "../auth";
@@ -39,15 +44,67 @@ import { useLiveEvents } from "../events";
 import { useLeaving } from "../pages/CleanupPage";
 import { useHealth } from "../pages/SystemPage";
 import { surfaces } from "../theme";
+import classes from "./Layout.module.css";
+
+const SIDEBAR_WIDTH = 232;
 
 const LiveContext = createContext<Record<string, Progress>>({});
 export const useLiveProgress = () => useContext(LiveContext);
 
+/**
+ * On the watch page the sidebar slides off to the left unless it's pinned. While hidden, it
+ * can be peeked at: it slides back over the page until the pointer or focus leaves it.
+ */
+function useWatchSidebar(watching: boolean) {
+  const [pinned, setPinned] = useLocalStorage({
+    key: "ytarr-sidebar-pinned",
+    defaultValue: false,
+    getInitialValueInEffect: false, // no flash of the wrong layout on load
+  });
+  const [peeking, setPeeking] = useState(false);
+  const collapsed = watching && !pinned;
+
+  useEffect(() => {
+    if (!collapsed) {
+      setPeeking(false);
+      return;
+    }
+    if (!peeking) return;
+    const hide = () => setPeeking(false);
+    const outside = (e: PointerEvent) => e.clientX > SIDEBAR_WIDTH;
+    const onMove = (e: PointerEvent) => e.pointerType === "mouse" && outside(e) && hide();
+    const onDown = (e: PointerEvent) => outside(e) && hide();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && hide();
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerdown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerdown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [collapsed, peeking]);
+
+  const togglePin = () => {
+    // Unpinning leaves it open under the pointer; it slides away once the pointer moves off.
+    setPeeking(pinned);
+    setPinned(!pinned);
+  };
+  return { pinned, togglePin, collapsed, peeking: collapsed && peeking, setPeeking };
+}
+
 export function Layout() {
-  const [opened, { toggle, close }] = useDisclosure();
+  const [opened, { toggle, close: closeMenu }] = useDisclosure();
   const mobile = useMediaQuery("(max-width: 48em)") ?? false;
   const progress = useLiveEvents();
   const { pathname } = useLocation();
+  const watching = !mobile && pathname.startsWith("/watch/");
+  const sidebar = useWatchSidebar(watching);
+  const navRef = useRef<HTMLDivElement>(null);
+  const close = () => {
+    closeMenu();
+    sidebar.setPeeking(false);
+  };
   const qc = useQueryClient();
   const me = useMe();
   const admin = me.role === "admin";
@@ -214,7 +271,11 @@ export function Layout() {
     <LiveContext.Provider value={progress}>
       <AppShell
         header={{ height: 56, collapsed: !mobile }}
-        navbar={{ width: 232, breakpoint: "sm", collapsed: { mobile: !opened } }}
+        navbar={{
+          width: SIDEBAR_WIDTH,
+          breakpoint: "sm",
+          collapsed: { mobile: !opened, desktop: sidebar.collapsed },
+        }}
         padding={0}
       >
         <AppShell.Header bg={surfaces.sidebar} style={{ borderColor: surfaces.border }}>
@@ -223,14 +284,58 @@ export function Layout() {
             {brand}
           </Group>
         </AppShell.Header>
+        {sidebar.collapsed && !sidebar.peeking && (
+          <div className={classes.edge} onMouseEnter={() => sidebar.setPeeking(true)}>
+            <button
+              type="button"
+              className={classes.handle}
+              aria-label="Show sidebar"
+              onClick={() => {
+                sidebar.setPeeking(true);
+                // After the render that makes the sidebar focusable again.
+                requestAnimationFrame(() => navRef.current?.querySelector("a")?.focus());
+              }}
+            >
+              <IconChevronRight size={14} />
+            </button>
+          </div>
+        )}
         <AppShell.Navbar
+          ref={navRef}
           px={14}
           py={20}
           bg={surfaces.sidebar}
-          style={{ borderColor: surfaces.border }}
+          inert={sidebar.collapsed && !sidebar.peeking}
+          onBlur={(e) => {
+            const to = e.relatedTarget;
+            if (to && !e.currentTarget.contains(to)) sidebar.setPeeking(false);
+          }}
+          style={{
+            borderColor: surfaces.border,
+            // Slides back over the page, which keeps its full width.
+            ...(sidebar.peeking && {
+              transform: "none",
+              boxShadow: "var(--mantine-shadow-xl)",
+            }),
+          }}
         >
           <AppShell.Section visibleFrom="sm" px={8} pb={18}>
-            {brand}
+            <Group justify="space-between" wrap="nowrap">
+              {brand}
+              {watching && (
+                <Tooltip label={sidebar.pinned ? "Hide while watching" : "Keep open while watching"}>
+                  <ActionIcon
+                    variant="subtle"
+                    color="gray"
+                    aria-label="Pin sidebar"
+                    aria-pressed={sidebar.pinned}
+                    onClick={sidebar.togglePin}
+                  >
+                    {sidebar.pinned ? <IconPinnedOff size={18} /> : <IconPin size={18} />}
+                  </ActionIcon>
+                </Tooltip>
+              )}
+            </Group>
           </AppShell.Section>
           <AppShell.Section grow component={ScrollArea} type="never">
             <Stack gap={18} component="nav" aria-label="Main">
