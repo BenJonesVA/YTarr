@@ -30,7 +30,12 @@ COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 # yt-dlp needs a JavaScript runtime to solve YouTube's player challenges.
 COPY --from=denoland/deno:bin /deno /usr/local/bin/deno
 
-RUN apt-get update \
+# CI passes the date, so a cached copy of this layer never hides a Debian security update for
+# longer than a day.
+ARG PACKAGES_DATE=""
+RUN echo "System packages as of ${PACKAGES_DATE:-the build}" \
+ && apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends ffmpeg tini curl ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 
