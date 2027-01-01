@@ -41,6 +41,7 @@ interface Form {
   max_minutes: string;
   sponsorblock: string;
   member: boolean;
+  ignore_watching: boolean;
   paused: boolean;
   backfill: Backfill;
 }
@@ -59,13 +60,18 @@ function fromChannel(c: Channel): Form {
     max_minutes: c.max_minutes === null ? "" : String(c.max_minutes),
     sponsorblock: c.sponsorblock ?? DEFAULT,
     member: c.member,
+    ignore_watching: c.ignore_watching,
     paused: c.paused,
     backfill: backfillFrom(c.backfill_mode, c.backfill_value),
   };
 }
 
 function toPatch(f: Form, c: Channel): Record<string, unknown> {
-  const body: Record<string, unknown> = { member: f.member, paused: f.paused };
+  const body: Record<string, unknown> = {
+    member: f.member,
+    ignore_watching: f.ignore_watching,
+    paused: f.paused,
+  };
   const clear: string[] = [];
   const pick = (key: string, value: string, parse: (v: string) => unknown) => {
     if (value === DEFAULT || value === "") clear.push(key);
@@ -204,6 +210,10 @@ export function ChannelSettingsModal({
       ),
     onSuccess: (r) => {
       qc.invalidateQueries({ queryKey: ["channels"] });
+      if (r.ignore_watching !== channel.ignore_watching) {
+        for (const key of ["videos", "channel-stats", "stats", "cleanup", "recommendations"])
+          qc.invalidateQueries({ queryKey: [key] });
+      }
       const backfillChanged =
         r.backfill_mode !== channel.backfill_mode || r.backfill_value !== channel.backfill_value;
       const c = r.changes;
@@ -342,6 +352,12 @@ export function ChannelSettingsModal({
             description="Off: members-only videos are skipped. On: YTarr downloads them, which needs cookies from the member account on the Settings page."
             checked={form.member}
             onChange={(e) => set("member", e.currentTarget.checked)}
+          />
+          <Switch
+            label="Ignore watching"
+            description="For things like music videos. They still download, but don't count as unwatched, show up in Continue watching or Up next, or match cleanup rules about watching."
+            checked={form.ignore_watching}
+            onChange={(e) => set("ignore_watching", e.currentTarget.checked)}
           />
           <Switch
             label="Paused"

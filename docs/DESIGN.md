@@ -276,6 +276,10 @@ and offers the file and Plex. Subtitles are converted from SRT to WebVTT on the 
   Past 90 % it counts as watched. Each report is passed on to Plex (`/:/progress`,
   `/:/scrobble`) when the video has a rating key. Other users' viewing is not recorded, since
   their Plex accounts aren't ours to write to.
+- **Ignore watching** (`channel.ignore_watching`, for playlists too) is for things like music
+  videos. Their stored watch state is kept and still synced from Plex, so the option can be undone,
+  but it is hidden from the API, left out of counts, feeds and Up next, and unknown to cleanup
+  rules, so rules about watching never match. The in-app player doesn't record or report plays.
 - **"New"** means downloaded in the last 24 hours and not watched, rather than uploaded recently:
   it marks what's new to the library.
 

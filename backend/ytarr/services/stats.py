@@ -20,7 +20,7 @@ from ytarr.db.models import (
 )
 from ytarr.db.session import session_scope
 from ytarr.plex import config as plex_config
-from ytarr.services import library
+from ytarr.services import library, watching
 from ytarr.services import settings as settings_svc
 
 BACKFILL_DAYS = 365
@@ -47,7 +47,7 @@ def current(s: Session) -> StatSnapshot:
         select(
             func.count(),
             func.coalesce(func.sum(Video.size_bytes), 0),
-            func.count(col(Video.plex_views)).filter(col(Video.plex_views) > 0),
+            func.count(col(Video.plex_views)).filter(col(Video.plex_views) > 0, watching.TRACKED),
         ).where(ON_DISK)
     ).one()
     return StatSnapshot(
@@ -140,12 +140,14 @@ def overview(s: Session, days: int) -> dict[str, Any]:
     status = dict(s.exec(select(Video.status, func.count()).group_by(Video.status)).all())
     kinds = dict(s.exec(select(Video.kind, func.count()).where(ON_DISK).group_by(Video.kind)).all())
     hours = s.exec(select(func.coalesce(func.sum(Video.duration), 0)).where(ON_DISK)).one()
+    tracked = s.exec(select(func.count()).where(ON_DISK, watching.TRACKED)).one()
     paused = s.exec(select(func.count()).where(col(Channel.paused))).one()
     freed_total = s.exec(select(func.coalesce(func.sum(CleanupEvent.bytes_freed), 0))).one()
     top = s.exec(
         select(
             Channel.id,
             Channel.name,
+            Channel.ignore_watching,
             func.count(col(Video.id)),
             func.coalesce(func.sum(Video.size_bytes), 0),
             func.count(col(Video.plex_views)).filter(col(Video.plex_views) > 0),
@@ -166,6 +168,7 @@ def overview(s: Session, days: int) -> dict[str, Any]:
             "bytes": now.bytes,
             "free_bytes": now.free_bytes,
             "watched": now.watched,
+            "tracked": tracked,  # videos whose watching counts: what "watched" is out of
             "hours": round(hours / 3600, 1),
             "shorts": kinds.get(VideoKind.SHORT, 0),
             "lives": kinds.get(VideoKind.LIVE, 0),
@@ -177,8 +180,8 @@ def overview(s: Session, days: int) -> dict[str, Any]:
         },
         "series": series,
         "top_channels": [
-            {"id": cid, "name": name, "videos": n, "bytes": b, "watched": w}
-            for cid, name, n, b, w in top
+            {"id": cid, "name": name, "videos": n, "bytes": b, "watched": None if ignored else w}
+            for cid, name, ignored, n, b, w in top
         ],
     }
 
@@ -235,7 +238,7 @@ def channel(s: Session, channel_id: str) -> dict[str, Any]:
     return {
         "downloaded": videos,
         "bytes": size,
-        "watched": watched,
+        "watched": None if channel_id in watching.ignored(s) else watched,
         "avg_duration": round(avg) if avg else None,
         "known": sum(status.values()),
         "queued": status.get(VideoStatus.QUEUED, 0) + status.get(VideoStatus.DOWNLOADING, 0),

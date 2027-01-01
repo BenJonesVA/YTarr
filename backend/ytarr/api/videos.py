@@ -33,7 +33,7 @@ from ytarr.logs import get_logger
 from ytarr.plex import config as plex_config
 from ytarr.plex.client import Plex, PlexError
 from ytarr.services import health as health_svc
-from ytarr.services import jobs, ytdlp_manager
+from ytarr.services import jobs, watching, ytdlp_manager
 
 log = get_logger(__name__)
 router = APIRouter(prefix="/api", tags=["videos"], dependencies=[Depends(require_user)])
@@ -58,9 +58,9 @@ def _names(s: Session) -> dict[str, str]:
     return dict(s.exec(select(Channel.id, Channel.name)).all())  # type: ignore[arg-type]
 
 
-def feed_item(v: Video, names: dict[str, str]) -> dict[str, Any]:
+def feed_item(v: Video, names: dict[str, str], ignored: set[str]) -> dict[str, Any]:
     now = utcnow()
-    return video_dto(v) | {
+    return video_dto(v, ignored) | {
         "channel_name": names.get(v.channel_id),
         "is_new": bool(v.downloaded_at and now - v.downloaded_at < NEW_FOR and not v.plex_views),
     }
@@ -85,10 +85,12 @@ def feed(
     if filter == Feed.NEW:
         query = query.where(col(Video.downloaded_at) >= utcnow() - NEW_FOR)
     elif filter == Feed.CONTINUE:
-        query = query.where(col(Video.view_offset) > 0)
+        query = query.where(watching.TRACKED, col(Video.view_offset) > 0)
         order = [col(Video.plex_last_viewed_at).desc().nulls_last(), *order]
     elif filter == Feed.UNWATCHED:
-        query = query.where((col(Video.plex_views).is_(None)) | (Video.plex_views == 0))
+        query = query.where(
+            watching.TRACKED, (col(Video.plex_views).is_(None)) | (Video.plex_views == 0)
+        )
     elif filter == Feed.SHORTS:
         query = query.where(Video.kind == VideoKind.SHORT)
     elif filter == Feed.LIVES:
@@ -96,7 +98,8 @@ def feed(
     total = s.exec(select(func.count()).select_from(query.subquery())).one()
     rows = s.exec(query.order_by(*order).offset(offset).limit(limit)).all()
     names = _names(s)
-    return {"total": total, "items": [feed_item(v, names) for v in rows]}
+    ignored = watching.ignored(s)
+    return {"total": total, "items": [feed_item(v, names, ignored) for v in rows]}
 
 
 @router.get("/search")
@@ -126,12 +129,13 @@ def search(
         .limit(limit)
     ).all()
     names = _names(s)
+    ignored = watching.ignored(s)
     return {
         "channels": [
             {"id": c.id, "name": c.name, "handle": c.handle, "has_avatar": c.has_avatar}
             for c in chans
         ],
-        "videos": [feed_item(v, names) for v in videos],
+        "videos": [feed_item(v, names, ignored) for v in videos],
     }
 
 
@@ -162,7 +166,7 @@ def _subtitles(v: Video) -> list[str]:
 def video_detail(video_id: str, s: Session = Depends(get_session)) -> dict[str, Any]:
     v = _video(s, video_id)
     ch = s.get(Channel, v.channel_id)
-    return feed_item(v, {v.channel_id: ch.name if ch else ""}) | {
+    return feed_item(v, {v.channel_id: ch.name if ch else ""}, watching.ignored(s)) | {
         "description": v.description,
         "playable": v.status == VideoStatus.DOWNLOADED and bool(v.file_path),
         "subtitles": _subtitles(v),
@@ -241,9 +245,10 @@ async def progress(
     s: Session = Depends(get_session),
 ) -> dict[str, Any]:
     """Remember where the in-app player stopped. Watch state belongs to the Plex server's owner,
-    so only the admin's plays count; everyone else's are not recorded."""
+    so only the admin's plays count; everyone else's are not recorded. Nor is anything from a
+    channel set to ignore watching."""
     v = _video(s, video_id)
-    if user.role != "admin":
+    if user.role != "admin" or v.channel_id in watching.ignored(s):
         return {"recorded": False}
     duration = body.duration or v.duration
     finished = bool(duration and body.position >= duration * WATCHED_AT)

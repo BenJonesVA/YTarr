@@ -410,6 +410,7 @@ function overridesSummary(c: Channel): string[] {
   if (c.title_include || c.title_exclude) out.push("title filter");
   if (c.min_minutes !== null || c.max_minutes !== null) out.push("length filter");
   if (c.member) out.push("member");
+  if (c.ignore_watching) out.push("watching ignored");
   if (c.sponsorblock) out.push(`SponsorBlock ${c.sponsorblock}`);
   return out;
 }

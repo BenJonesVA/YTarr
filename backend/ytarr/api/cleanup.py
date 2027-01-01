@@ -12,7 +12,7 @@ from ytarr.db.models import Channel, CleanupEvent, RuleGroup, Video, utcnow
 from ytarr.db.session import get_session
 from ytarr.permissions import Perm
 from ytarr.rules import schema
-from ytarr.services import activity, cleanup
+from ytarr.services import activity, cleanup, watching
 
 router = APIRouter(
     prefix="/api/cleanup", tags=["cleanup"], dependencies=[Depends(require_perm(Perm.CLEANUP))]
@@ -117,11 +117,13 @@ def preview(body: schema.RuleIn, s: Session = Depends(get_session)) -> dict[str,
     """What this rule would pick on its own, right now (other rules are not taken into account)."""
     got = cleanup.preview(s, body.conditions, body.channel_ids)
     names = _names(s)
+    ignored = watching.ignored(s)
     return {
         "count": len(got),
         "bytes": sum(v.size_bytes for v in got),
         "items": [
-            video_dto(v) | {"channel_name": names.get(v.channel_id)} for v in got[:PREVIEW_ITEMS]
+            video_dto(v, ignored) | {"channel_name": names.get(v.channel_id)}
+            for v in got[:PREVIEW_ITEMS]
         ],
     }
 
@@ -132,12 +134,13 @@ def leaving(s: Session = Depends(get_session)) -> dict[str, Any]:
         select(Video).where(col(Video.leaving_at).is_not(None)).order_by(col(Video.leaving_at))
     ).all()
     names = _names(s)
+    ignored = watching.ignored(s)
     rules = dict(s.exec(select(RuleGroup.id, RuleGroup.name)).all())
     return {
         "count": len(rows),
         "bytes": sum(v.size_bytes for v in rows),
         "items": [
-            video_dto(v)
+            video_dto(v, ignored)
             | {
                 "channel_name": names.get(v.channel_id),
                 "rule_name": rules.get(v.leaving_rule_id or 0),

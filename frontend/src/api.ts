@@ -41,6 +41,8 @@ export interface Channel {
   backfill_value: string | null;
   /** You're a member of the channel; if not, its members-only videos are skipped. */
   member: boolean;
+  /** Don't track what's watched here: no unwatched count, progress or watch-based cleanup. */
+  ignore_watching: boolean;
   paused: boolean;
   followed: boolean;
   terminated: boolean;
@@ -93,6 +95,8 @@ export interface Video {
   plex_last_viewed_at: string | null;
   /** Seconds into the video where the owner stopped; null when not started or finished. */
   view_offset: number | null;
+  /** Its channel ignores watching, so the watch fields above are null. */
+  ignore_watching: boolean;
 }
 
 /** A video from the library feed: downloaded, with its channel's name. */
@@ -724,6 +728,8 @@ export interface StatsOverview {
     bytes: number;
     free_bytes: number | null;
     watched: number;
+    /** Videos whose watching counts: what `watched` is out of. */
+    tracked: number;
     hours: number;
     shorts: number;
     lives: number;
@@ -734,13 +740,14 @@ export interface StatsOverview {
     freed_bytes: number;
   };
   series: StatsDay[];
-  top_channels: { id: string; name: string; videos: number; bytes: number; watched: number }[];
+  top_channels: { id: string; name: string; videos: number; bytes: number; watched: number | null }[];
 }
 
 export interface ChannelStats {
   downloaded: number;
   bytes: number;
-  watched: number;
+  /** Null when the channel ignores watching. */
+  watched: number | null;
   avg_duration: number | null;
   known: number;
   queued: number;

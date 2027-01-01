@@ -98,6 +98,8 @@ class Channel(SQLModel, table=True):
     # You pay for this channel's membership (and the cookies are from that account). When False,
     # its members-only videos are skipped.
     member: bool = False
+    # Don't track what's watched here (e.g. music videos); see ytarr.services.watching.
+    ignore_watching: bool = False
     paused: bool = False
     # False for a channel added only for one-off videos: never checked for new uploads.
     followed: bool = True

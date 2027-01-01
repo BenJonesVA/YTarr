@@ -17,6 +17,7 @@ from sqlmodel import Session, select
 
 from ytarr.db.models import Video, VideoKind, VideoStatus
 from ytarr.rules.schema import Cond, Group
+from ytarr.services import watching
 from ytarr.services.filters import compile_pattern
 
 
@@ -42,6 +43,7 @@ class Library:
     videos: list[Video]  # every downloaded video, pinned ones included
     rank: dict[str, int]
     state: State
+    ignored: set[str]  # channels whose watch state is treated as unknown
 
     @property
     def candidates(self) -> list[Video]:
@@ -64,7 +66,7 @@ def load(s: Session, disk_free: int) -> Library:
     for vids in per_channel.values():
         for i, v in enumerate(reversed(vids), start=1):
             rank[v.id] = i
-    return Library(rows, rank, state)
+    return Library(rows, rank, state, watching.ignored(s))
 
 
 def _days(now: datetime, t: datetime | None) -> float | None:
@@ -72,6 +74,8 @@ def _days(now: datetime, t: datetime | None) -> float | None:
 
 
 def value(prop: str, v: Video, lib: Library, state: State, now: datetime) -> Any:
+    if prop.startswith("plex_") and v.channel_id in lib.ignored:
+        return None
     match prop:
         case "age_days":
             return _days(now, v.published_at)

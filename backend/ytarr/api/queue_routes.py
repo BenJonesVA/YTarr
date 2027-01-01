@@ -17,7 +17,7 @@ from ytarr.auth import require_perm, require_user
 from ytarr.db.models import ActivityEvent, Channel, User, Video, VideoStatus
 from ytarr.db.session import get_session
 from ytarr.permissions import Perm
-from ytarr.services import activity, cleanup, hub, single, videos
+from ytarr.services import activity, cleanup, hub, single, videos, watching
 from ytarr.services.queue import queue
 from ytarr.services.ytdlp import Throttled, YtdlpError, paused_until
 
@@ -37,7 +37,8 @@ def _may_act(s: Session, user: User, action: videos.Action) -> None:
 
 def _with_channel(s: Session, rows: list[Video]) -> list[dict[str, Any]]:
     names = dict(s.exec(select(Channel.id, Channel.name)).all())
-    return [video_dto(v) | {"channel_name": names.get(v.channel_id)} for v in rows]
+    ignored = watching.ignored(s)
+    return [video_dto(v, ignored) | {"channel_name": names.get(v.channel_id)} for v in rows]
 
 
 @router.get("/queue", dependencies=queue_perm)
@@ -183,7 +184,7 @@ def video_action(
     if action == videos.Action.UNPIN:
         cleanup.refresh_marks()  # it may match a rule again
         s.refresh(v)
-    return video_dto(v) | {"freed_bytes": freed}
+    return video_dto(v, watching.ignored(s)) | {"freed_bytes": freed}
 
 
 @router.post("/queue/retry-failed", dependencies=queue_perm)

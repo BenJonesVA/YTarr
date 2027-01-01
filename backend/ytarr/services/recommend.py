@@ -37,7 +37,7 @@ from ytarr.db.session import session_scope
 from ytarr.logs import get_logger
 from ytarr.plex import config as plex_config
 from ytarr.plex.client import Plex, PlexError
-from ytarr.services import crypto, hub, jobs
+from ytarr.services import crypto, hub, jobs, watching
 from ytarr.services import settings as settings_svc
 from ytarr.services.youtube_urls import is_channel_id
 from ytarr.services.ytdlp import Throttled, YtdlpError, run_op
@@ -654,6 +654,7 @@ def up_next(s: Session, user: User, limit: int = 12) -> list[dict[str, Any]]:
         .where(
             col(Video.channel_id).in_(list(channels)),
             Video.status == VideoStatus.DOWNLOADED,
+            watching.TRACKED,
             col(Video.published_at) >= cutoff,
         )
         .order_by(col(Video.published_at).desc())

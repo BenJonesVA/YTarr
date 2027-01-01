@@ -88,7 +88,7 @@ export function StatsPage() {
         />
         <StatTile
           label="Watched"
-          value={d.plex ? pct(t.watched, t.videos) : "—"}
+          value={d.plex ? pct(t.watched, t.tracked) : "—"}
           hint={
             d.plex
               ? `${t.watched.toLocaleString()} ${t.watched === 1 ? "video" : "videos"}, in Plex`
@@ -205,7 +205,11 @@ export function StatsPage() {
                     </Group>
                   </Table.Td>
                   <Table.Td ta="right">{c.videos}</Table.Td>
-                  {d.plex && <Table.Td ta="right">{pct(c.watched, c.videos)}</Table.Td>}
+                  {d.plex && (
+                    <Table.Td ta="right">
+                      {c.watched === null ? "—" : pct(c.watched, c.videos)}
+                    </Table.Td>
+                  )}
                 </Table.Tr>
               ))}
             </Table.Tbody>

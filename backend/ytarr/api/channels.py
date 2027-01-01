@@ -16,7 +16,7 @@ from ytarr.db.models import BackfillMode, Channel, SourceKind, Video, VideoKind,
 from ytarr.db.session import get_session, session_scope
 from ytarr.logs import get_logger
 from ytarr.permissions import Perm
-from ytarr.services import activity, imports, library, naming, poller
+from ytarr.services import activity, cleanup, imports, library, naming, poller, watching
 from ytarr.services import channels as channel_svc
 from ytarr.services import settings as settings_svc
 from ytarr.services import stats as stats_svc
@@ -71,6 +71,7 @@ OVERRIDES = (
 class ChannelPatch(BaseModel):
     paused: bool | None = None
     member: bool | None = None
+    ignore_watching: bool | None = None
     followed: bool | None = None
     max_height: int | None = Field(None, ge=144, le=4320)
     container: str | None = Field(None, pattern="^(mp4|mkv)$")
@@ -144,7 +145,11 @@ def _stats(s: Session) -> dict[str, dict[str, Any]]:
     unwatched = dict(
         s.exec(
             select(Video.channel_id, func.count())
-            .where(downloaded, (col(Video.plex_views).is_(None)) | (Video.plex_views == 0))
+            .where(
+                downloaded,
+                watching.TRACKED,
+                (col(Video.plex_views).is_(None)) | (Video.plex_views == 0),
+            )
             .group_by(Video.channel_id)
         ).all()
     )
@@ -278,6 +283,7 @@ def patch_channel(
     except InvalidPattern as e:
         raise HTTPException(422, str(e)) from e
     follows = body.followed and not ch.followed
+    ignored = ch.ignore_watching
     for k, v in body.model_dump(exclude={"clear"}, exclude_unset=True).items():
         if v is not None or k == "backfill_value":
             setattr(ch, k, v)
@@ -289,6 +295,8 @@ def patch_channel(
     s.add(ch)
     s.commit()
     queue.wake()
+    if ch.ignore_watching != ignored:
+        cleanup.refresh_marks()  # rules about watching match differently now
     if follows:
         spawn(poller.sync_one(ch.id))
     return _dto(ch, _stats(s).get(ch.id)) | {"changes": _preview(s, ch.id)}
@@ -458,12 +466,18 @@ def channel_videos(
         )
     q_ = query
     total = s.exec(select(func.count()).select_from(q_.subquery())).one()
+    ignored = watching.ignored(s)
     rows = s.exec(q_.order_by(Video.published_at.desc()).offset(offset).limit(limit)).all()  # type: ignore[union-attr]
-    return {"total": total, "items": [video_dto(v) for v in rows]}
+    return {"total": total, "items": [video_dto(v, ignored) for v in rows]}
 
 
-def video_dto(v: Video) -> dict[str, Any]:
-    return v.model_dump(exclude={"description", "files"})
+def video_dto(v: Video, ignored: set[str]) -> dict[str, Any]:
+    """``ignored``: channels whose watch state is hidden (``watching.ignored``)."""
+    d = v.model_dump(exclude={"description", "files"})
+    d["ignore_watching"] = v.channel_id in ignored
+    if d["ignore_watching"]:
+        d.update(plex_views=None, plex_last_viewed_at=None, view_offset=None)
+    return d
 
 
 def _404() -> Any:

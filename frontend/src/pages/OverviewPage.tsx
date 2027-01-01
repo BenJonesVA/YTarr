@@ -251,7 +251,7 @@ function LeavingSoon() {
               </span>
             }
             meta={[
-              v.plex_views ? "Watched" : "Not watched",
+              ...(v.ignore_watching ? [] : [v.plex_views ? "Watched" : "Not watched"]),
               `${dayjs().diff(dayjs(v.published_at), "day")} days old`,
             ].join(" · ")}
             footer={

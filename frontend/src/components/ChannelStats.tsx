@@ -35,11 +35,17 @@ export function ChannelStats({ id }: Readonly<{ id: string }>) {
         <StatTile label="On disk" value={s.downloaded} hint={bytes(s.bytes)} />
         <StatTile
           label="Watched"
-          value={s.plex && s.downloaded ? `${Math.round((s.watched / s.downloaded) * 100)}%` : "—"}
+          value={
+            s.plex && s.downloaded && s.watched !== null
+              ? `${Math.round((s.watched / s.downloaded) * 100)}%`
+              : "—"
+          }
           hint={
-            s.plex
-              ? `${s.watched} ${s.watched === 1 ? "video" : "videos"}, in Plex`
-              : "Connect Plex to see this"
+            s.watched === null
+              ? "Ignored for this channel"
+              : s.plex
+                ? `${s.watched} ${s.watched === 1 ? "video" : "videos"}, in Plex`
+                : "Connect Plex to see this"
           }
         />
         <StatTile label="Uploads" value={every(s.days_between_uploads)} hint="over the last 20" />
