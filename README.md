@@ -204,6 +204,9 @@ Everything except the paths below is set in the web UI (**Settings**).
 
 Logs never contain the admin password, cookies, or tokens.
 
+YTarr's pages can only be shown in a frame by a page on the same address, so dashboards that embed
+apps (Organizr, for example) need to open it in a new tab.
+
 ## PO tokens
 
 YouTube asks some of its apps for a proof-of-origin (PO) token before it streams video. yt-dlp

@@ -192,6 +192,10 @@ folder (`folder_name` column), so nothing moves and Plex doesn't see a new show.
   someone takes effect at once. `require_admin` guards every management route; regular users
   can read channels and the event stream and use their own profile, requests and
   recommendations. A test walks the OpenAPI schema to check every other route answers 403.
+- **Response headers:** `headers.py` adds a Content-Security-Policy, `nosniff`, a referrer policy
+  and a frame rule to every response. Scripts may come only from YTarr and Google's Cast SDK, so
+  a new outside script, style or API host has to be added there. `/api/docs` has a looser policy
+  for Swagger UI. HSTS is left to the HTTPS proxy.
 - **Sign in with Plex:** the plex.tv PIN flow (`plex/tv.py`). The PIN id is stored in the
   browser's session, so only the browser that started a sign-in can finish it, and only once.
   With the token, YTarr asks plex.tv who the account is (`/api/v2/user`) and whether its

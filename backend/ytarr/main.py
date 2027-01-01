@@ -31,6 +31,7 @@ from ytarr.api import (
 from ytarr.auth import SESSION_FOR
 from ytarr.config import Env, get_env
 from ytarr.db.session import init_engine
+from ytarr.headers import SecurityHeaders
 from ytarr.logs import get_logger, setup_logging
 from ytarr.plex import provider as plex_provider
 from ytarr.services import pot
@@ -89,6 +90,7 @@ def create_app() -> FastAPI:
         same_site="lax",
         https_only=False,
     )
+    app.add_middleware(SecurityHeaders)
     for r in (
         # Before queue_routes: its POST /api/videos/{id}/{action} would swallow /progress
         # and /cast.
