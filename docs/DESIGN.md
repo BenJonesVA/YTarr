@@ -187,7 +187,8 @@ folder (`folder_name` column), so nothing moves and Plex doesn't see a new show.
 
 **Users, requests and recommendations.**
 - **Accounts:** one `user` table replaces `adminuser` (migration 0005 copies the old admin over).
-  The session stores only the user id; every request re-reads the user, so removing or demoting
+  The session cookie holds a secret naming a `loginsession` row (stored hashed); signing out
+  deletes the row. Every request re-reads the row and the user, so removing or demoting
   someone takes effect at once. `require_admin` guards every management route; regular users
   can read channels and the event stream and use their own profile, requests and
   recommendations. A test walks the OpenAPI schema to check every other route answers 403.

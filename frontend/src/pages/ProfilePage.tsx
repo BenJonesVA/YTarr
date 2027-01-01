@@ -21,6 +21,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
 import { useEffect, useState, type ReactNode } from "react";
 import { api, del, put, type Profile } from "../api";
+import { AccountSecurity } from "../components/AccountSecurity";
 import { ExtensionSetup } from "../components/ExtensionSetup";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -225,6 +226,10 @@ export function ProfilePage() {
               : "Once you watch YTarr videos in Plex, they'll shape your recommendations."
             : "You signed in with a password, so YTarr can't tell which Plex plays are yours. Sign in with Plex to use your watch history."}
         </Text>
+      </Section>
+
+      <Section title="Sign-in">
+        <AccountSecurity password={p.password} />
       </Section>
     </Stack>
   );

@@ -251,6 +251,14 @@ class User(SQLModel, table=True):
     last_login_at: datetime | None = Field(default=None, sa_type=UTCDateTime)
 
 
+class LoginSession(SQLModel, table=True):
+    """One signed-in browser. Its cookie works only while this row exists."""
+
+    id: str = Field(primary_key=True)  # sha256 of the secret in the cookie
+    user_id: int = Field(foreign_key="user.id", index=True, ondelete="CASCADE")
+    created_at: datetime = Field(default_factory=utcnow, sa_type=UTCDateTime)
+
+
 class RequestStatus(StrEnum):
     PENDING = "pending"
     APPROVED = "approved"  # approved, channel added

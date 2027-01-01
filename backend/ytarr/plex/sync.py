@@ -19,7 +19,7 @@ from sqlmodel import Session, col, select
 from ytarr.db.models import Video, VideoStatus
 from ytarr.db.session import session_scope
 from ytarr.logs import get_logger
-from ytarr.plex import changes, config
+from ytarr.plex import access, changes, config
 from ytarr.plex.client import Plex, PlexError
 from ytarr.plex.config import PlexSettings
 from ytarr.services import hub, jobs
@@ -149,6 +149,7 @@ async def scheduled_sync() -> None:
         cfg = config.load(s)
     if not cfg.configured:
         return
+    await access.check(cfg)
     with jobs.track("plex_sync") as job:
         async with Plex(cfg) as plex:
             r = await sync_watch(plex, cfg)

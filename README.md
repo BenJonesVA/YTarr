@@ -197,6 +197,7 @@ Everything except the paths below is set in the web UI (**Settings**).
 | `YTARR_CONFIG_DIR` | `/config` | Database, cookies, yt-dlp |
 | `YTARR_MEDIA_DIR` | `/media` | Media root |
 | `YTARR_PORT` | `8484` | HTTP port |
+| `YTARR_TRUSTED_PROXIES` | private networks | Reverse proxies (addresses or networks, separated by commas) whose `X-Forwarded-*` headers YTarr believes. Set it if your proxy has a public address; `127.0.0.1` if you have none |
 | `YTARR_LOG_LEVEL` | `INFO` | Log level |
 | `YTARR_LOG_JSON` | `true` | JSON logs (set `false` for readable console logs) |
 | `YTARR_POT_PORT` | `4416` | Loopback port of the built-in PO token server |
@@ -276,6 +277,12 @@ The provider URL contains a secret, because Plex can't log in. **Make a new URL*
   from: requests added automatically, review requests, manage channels, manage videos, queue and
   activity, cleanup, and stats. The server enforces each one, and the menu shows only what a
   person may open.
+- **Signing out** ends that browser's session for good. The **Profile** page can also sign out
+  every other browser, and change the admin password (which does the same). Both disconnect the
+  browser extension. Sessions last 30 days at most. While YTarr is connected to Plex, people who
+  lose access to your Plex server are signed out at the next Plex sync.
+- After 5 wrong passwords in 5 minutes from one address, or 30 from everywhere, password sign-in
+  pauses for a few minutes. Plex sign-in and people already signed in aren't affected.
 - Removing someone deletes their requests, recommendations and saved cookies at once.
 
 ## Recommendations

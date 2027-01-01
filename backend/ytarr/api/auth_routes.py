@@ -46,8 +46,7 @@ def password_login(cfg: PlexSettings) -> bool:
 
 @router.get("/state")
 def state(request: Request, s: Session = Depends(get_session)) -> dict[str, object]:
-    uid = request.session.get(auth.SESSION_KEY)
-    user = s.get(User, uid) if isinstance(uid, int) else None
+    user = auth.current_user(request, s)
     cfg = plex_config.load(s)
     return {
         "setup_required": not auth.has_users(s),
@@ -75,30 +74,67 @@ def setup(body: SetupBody, request: Request, s: Session = Depends(get_session)) 
     )
     s.add(user)
     s.commit()
-    auth.sign_in(request, user)
+    auth.sign_in(request, s, user)
     return {"user": auth.user_dto(user)}
 
 
 @router.post("/login")
 def login(body: Credentials, request: Request, s: Session = Depends(get_session)) -> dict[str, Any]:
-    ip = request.client.host if request.client else "?"
-    auth.check_rate(ip)
+    ip = auth.client_ip(request)
+    auth.check_password_rate(ip)
     if not password_login(plex_config.load(s)):
         raise HTTPException(403, "Password sign-in is turned off. Sign in with Plex.")
     user = auth.local_admin(s, body.username)
     if not user or not auth.verify_password(user.password_hash or "", body.password):
-        auth.record_failure(ip)
+        auth.record_password_failure(ip)
         raise HTTPException(401, "Wrong username or password")
     user.last_login_at = utcnow()
     s.add(user)
     s.commit()
-    auth.sign_in(request, user)
+    auth.sign_in(request, s, user)
     return {"user": auth.user_dto(user)}
 
 
 @router.post("/logout")
-def logout(request: Request) -> dict[str, bool]:
-    request.session.clear()
+def logout(request: Request, s: Session = Depends(get_session)) -> dict[str, bool]:
+    auth.sign_out(request, s)
+    return {"ok": True}
+
+
+@router.post("/logout-others")
+def logout_others(
+    request: Request, me: User = Depends(auth.require_user), s: Session = Depends(get_session)
+) -> dict[str, bool]:
+    """Sign out everywhere but here, the browser extension included."""
+    auth.cut_off(s, me, keep=request)
+    s.commit()
+    return {"ok": True}
+
+
+class PasswordChange(BaseModel):
+    current: str = Field(min_length=1, max_length=256)
+    new: str = Field(min_length=8, max_length=256)
+
+
+@router.put("/password")
+def change_password(
+    body: PasswordChange,
+    request: Request,
+    me: User = Depends(auth.require_user),
+    s: Session = Depends(get_session),
+) -> dict[str, bool]:
+    """Set a new password and sign out everywhere else."""
+    if me.password_hash is None:
+        raise HTTPException(409, "You sign in with Plex, so there's no password to change")
+    ip = auth.client_ip(request)
+    auth.check_password_rate(ip)
+    if not auth.verify_password(me.password_hash, body.current):
+        auth.record_password_failure(ip)
+        raise HTTPException(403, "Your current password isn't right")
+    me.password_hash = auth.hash_password(body.new)
+    auth.cut_off(s, me, keep=request)
+    activity.record(s, "users", f"{me.username} changed their password")
+    s.commit()
     return {"ok": True}
 
 
@@ -201,5 +237,5 @@ async def plex_pin_check(
     user.last_login_at = utcnow()
     s.add(user)
     s.commit()
-    auth.sign_in(request, user)
+    auth.sign_in(request, s, user)
     return {"done": True, "user": auth.user_dto(user)}

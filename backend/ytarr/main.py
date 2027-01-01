@@ -28,6 +28,7 @@ from ytarr.api import (
     users,
     videos,
 )
+from ytarr.auth import SESSION_FOR
 from ytarr.config import Env, get_env
 from ytarr.db.session import init_engine
 from ytarr.logs import get_logger, setup_logging
@@ -84,7 +85,7 @@ def create_app() -> FastAPI:
         SessionMiddleware,
         secret_key=env.secret_key(),
         session_cookie="ytarr_session",
-        max_age=30 * 24 * 3600,
+        max_age=int(SESSION_FOR.total_seconds()),
         same_site="lax",
         https_only=False,
     )
@@ -139,6 +140,6 @@ def run() -> None:
         host=env.host,
         port=env.port,
         proxy_headers=True,
-        forwarded_allow_ips="*",
+        forwarded_allow_ips=env.trusted_proxies,
         log_config=None,
     )

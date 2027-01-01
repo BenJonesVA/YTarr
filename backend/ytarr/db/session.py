@@ -8,6 +8,8 @@ from sqlalchemy import event
 from sqlalchemy.engine import Engine
 from sqlmodel import Session, create_engine
 
+from ytarr.config import make_private
+
 _engine: Engine | None = None
 
 
@@ -29,6 +31,11 @@ def make_engine(url: str) -> Engine:
 
 def init_engine(db_path: Path | None = None, url: str | None = None) -> Engine:
     global _engine
+    if db_path is not None:
+        # It holds the Plex token. SQLite gives the files it adds the database's permissions.
+        db_path.touch(0o600)
+        for suffix in ("", "-wal", "-shm"):
+            make_private(db_path.with_name(db_path.name + suffix))
     _engine = make_engine(url or f"sqlite:///{db_path}")
     return _engine
 

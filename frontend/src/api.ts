@@ -626,6 +626,8 @@ export interface Profile {
   auto_approve: boolean;
   yt_handle: string | null;
   yt_channel_id: string | null;
+  /** Has a YTarr password (the local admin), rather than only signing in with Plex. */
+  password: boolean;
   yt_cookies: boolean;
   yt_feed_ok_at: string | null;
   yt_feed_error: string | null;

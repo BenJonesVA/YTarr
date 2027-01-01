@@ -289,6 +289,7 @@ def profile_dto(u: User) -> dict[str, Any]:
         "auto_approve": u.auto_approve,
         "yt_handle": u.yt_handle,
         "yt_channel_id": u.yt_channel_id,
+        "password": u.password_hash is not None,
         "yt_cookies": u.yt_cookies_enc is not None,
         "yt_feed_ok_at": u.yt_feed_ok_at,
         "yt_feed_error": u.yt_feed_error,

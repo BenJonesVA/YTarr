@@ -13,7 +13,7 @@ from sqlmodel import Session
 
 from ytarr import __version__, permissions, scheduler
 from ytarr.auth import require_admin, require_perm, require_user
-from ytarr.config import get_env
+from ytarr.config import get_env, write_private
 from ytarr.db.models import Role, User
 from ytarr.db.session import get_session
 from ytarr.permissions import Perm
@@ -90,8 +90,7 @@ async def upload_cookies(file: UploadFile, s: Session = Depends(get_session)) ->
         raise HTTPException(422, "The file has no youtube.com cookies")
     dest = get_env().cookies_path
     tmp = dest.with_suffix(".upload")
-    tmp.write_bytes(data)
-    os.chmod(tmp, 0o600)
+    write_private(tmp, data)
     os.replace(tmp, dest)
     activity.record(s, "settings", "Cookies file uploaded")
     s.commit()

@@ -16,7 +16,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from ytarr.config import get_env
+from ytarr.config import get_env, make_private, write_private
 from ytarr.db.session import session_scope
 from ytarr.services import jobs
 from ytarr.services import settings as settings_svc
@@ -36,6 +36,7 @@ def create() -> Path:
     env = get_env()
     out_dir = backup_dir()
     out_dir.mkdir(parents=True, exist_ok=True)
+    make_private(out_dir)  # backups hold the Plex token; this covers the older ones too
     name = f"ytarr-{_now():%Y%m%d-%H%M%S}.zip"
     with tempfile.TemporaryDirectory(dir=env.temp_dir) as tmp:
         copy = Path(tmp) / "ytarr.db"
@@ -47,6 +48,7 @@ def create() -> Path:
             dst.close()
             src.close()
         partial = out_dir / f".{name}.part"
+        write_private(partial, b"")
         with zipfile.ZipFile(partial, "w", zipfile.ZIP_DEFLATED) as z:
             z.write(copy, "ytarr.db")
         target = out_dir / name
