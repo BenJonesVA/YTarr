@@ -297,16 +297,18 @@ async function request(path: string, init: RequestInit): Promise<Response> {
     headers.set("Content-Type", "application/json");
   const res = await fetch(path, { ...init, headers, credentials: "same-origin" });
   if (!res.ok) {
-    let detail: unknown = res.statusText;
+    let detail: unknown;
     try {
       detail = (await res.json()).detail;
     } catch {
-      /* not JSON */
+      /* not JSON: a proxy such as Cloudflare can swap its own page in for YTarr's error */
     }
     if (res.status === 401 && !path.startsWith("/api/auth")) {
       window.dispatchEvent(new Event("ytarr:unauthorized"));
     }
-    throw new ApiError(res.status, errorMessage(detail, `${res.status} ${res.statusText}`));
+    // HTTP/2 has no status text, so never rely on it alone.
+    const fallback = `The server answered ${res.status} ${res.statusText}`.trim();
+    throw new ApiError(res.status, errorMessage(detail, fallback));
   }
   return res;
 }
